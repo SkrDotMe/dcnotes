@@ -33,7 +33,8 @@ Tallennus on automaattinen sekunnin sisällä muutoksesta.
 
 | Näppäin | Toiminto | Näppäin | Toiminto |
 | --- | --- | --- | --- |
-| `Ctrl-O` | Avaa muistiinpano | `Ctrl-P` | Komentopaletti |
+| `Alt-h` tai `F1` | Ohje ohjelman sisällä | `Ctrl-P` | Komentopaletti |
+| `Ctrl-O` | Avaa muistiinpano | | |
 | `Ctrl-N` | Uusi muistiinpano | `Alt-d` | Päivän muistiinpano |
 | `Ctrl-]` tai `Alt-Enter` | Seuraa linkkiä | `Alt-←` `Alt-→` | Historia |
 | `Ctrl-F` | Hae muistiinpanosta | `Alt-f` | Hae vaultista |

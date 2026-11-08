@@ -28,6 +28,7 @@
 #include "nav.h"
 #include "ops.h"
 #include "read.h"
+#include "guide.h"
 #include "cli.h"
 #include "index.h"
 #include "save.h"
@@ -1609,6 +1610,45 @@ static void test_read(void)
     read_toggle(a);
     CHECK(buf_line_of(&a->doc->ed.b, a->doc->ed.cur) == 30);
 
+    /* the guide: tables work, every key it promises exists, and the note comes back */
+    read_open(a, root, "Long.md", 60);
+    read_scroll(a, 12);
+    size_t was_rows = a->read.nrows, was_top = a->read.top;
+    uint64_t rev = a->doc->ed.b.rev;
+    guide_toggle(a);
+    CHECK(a->read.guide && a->read.nrows > 60 && a->read.top == 0);
+    CHECK(!strcmp(rrow(a, 0), "dcnotes-opas"));
+    int tables = 0, cut = 0;
+    for (size_t i = 0; i < a->read.nrows; i++) {
+        tables += !strncmp(rrow(a, i), "\xe2\x94\x8c", 3);
+        cut += strstr(rrow(a, i), "\xe2\x80\xa6") != NULL;
+        /* a blank at the end of a wrapped row hangs past the edge, unseen */
+        const rrow_t *rw = &a->read.rows[i];
+        int hang = rw->n && a->read.t[rw->off + rw->n - 1] == ' ';
+        CHECK(row_cells(a, i) - hang <= 60);
+    }
+    CHECK(tables >= 7);
+    CHECK(cut == 0); /* at 60 columns nothing is cut off */
+    static const char *const KEYS[] = {"Ctrl-O", "Ctrl-N", "Alt-d", "Ctrl-P", "Alt-h", "F1", "Ctrl-Q", "Alt-p", "Alt-x", "Alt-m", "Alt-i",
+                                       "Ctrl-Z", "Ctrl-Y", "Ctrl-A", "Ctrl-C", "Ctrl-X", "Ctrl-V", "Ctrl-W", "Ctrl-S", "Ctrl-]", "Alt-Enter",
+                                       "Alt-b", "Alt-t", "Alt-g", "Alt-o", "Ctrl-F", "Alt-f", "Alt-e", "Alt-r"};
+    for (size_t i = 0; i < ARRAY_LEN(KEYS); i++)
+        CHECK(strstr(guide_text(), KEYS[i]) != NULL);
+    guide_key(a, KEY_END);
+    CHECK(a->read.top > 0);
+    guide_key(a, 'x'); /* nothing happens */
+    CHECK(a->read.guide);
+    guide_key(a, KEY_ESC);
+    CHECK(!a->read.guide && a->read.on);
+    CHECK(a->read.nrows == was_rows && a->read.top == was_top);
+    CHECK(a->doc->ed.b.rev == rev);
+    /* from the editor it goes back to the editor */
+    read_toggle(a);
+    guide_toggle(a);
+    CHECK(a->read.on && a->read.guide);
+    guide_toggle(a);
+    CHECK(!a->read.on && !a->read.guide);
+
     read_free(a);
     ops_done(a);
     free(a);
@@ -2871,6 +2911,33 @@ static void test_e2e_vault(void)
     pty_keys(&t, "\x1b" "e");
     pty_drain(&t, 1300);
     CHECK(file_is_s(V("Luku.md"), "| a\x1b]0;HUIJAUS\x07 |\n|---|\n| b |\n"));
+
+    /* nothing can be pasted into a note being read, or into the guide */
+    pty_keys(&t, "\x1b" "e");
+    pty_keys(&t, "\x1b[200~liitetty\x1b[201~");
+    pty_clear(&t);
+    pty_keys(&t, "\x1b" "h");
+    CHECK(pty_wait(&t, "dcnotes-opas", 2000));
+    pty_keys(&t, "\x1b[200~liitetty2\x1b[201~");
+    pty_keys(&t, "abc");
+    pty_keys(&t, "\x1b");
+    pty_drain(&t, 60);
+    pty_keys(&t, "\x1b" "e");
+    pty_drain(&t, 1300);
+    CHECK(file_is_s(V("Luku.md"), "| a\x1b]0;HUIJAUS\x07 |\n|---|\n| b |\n"));
+    /* F1 and the palette open it too */
+    pty_clear(&t);
+    pty_keys(&t, "\x1bOP");
+    CHECK(pty_wait(&t, "dcnotes-opas", 2000));
+    pty_keys(&t, "\x1b");
+    pty_drain(&t, 60);
+    pty_clear(&t);
+    pty_keys(&t, "\x10");
+    pty_keys(&t, "ohje");
+    pty_keys(&t, "\r");
+    CHECK(pty_wait(&t, "dcnotes-opas", 2000));
+    pty_keys(&t, "\x1b");
+    pty_drain(&t, 60);
 
     /* a theme is chosen from a list */
     pty_clear(&t);

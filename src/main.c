@@ -381,8 +381,9 @@ static void handle_key(const kev_t *k)
     }
     if (k->key == KEY_PASTE_END) {
         g_paste = 0;
-        if (d->conflict && !A.conflict_hidden && A.sw.mode == SW_OFF)
-            g_pasted.len = 0;
+        if ((d->conflict && !A.conflict_hidden && A.sw.mode == SW_OFF) ||
+            (A.read.on && A.sw.mode == SW_OFF && A.lv.mode == LV_OFF && !A.find.on))
+            g_pasted.len = 0; /* nothing is typed into a note being read */
         else
             finish_paste();
         A.follow = 1;
@@ -430,6 +431,18 @@ static void handle_key(const kev_t *k)
     if (A.find.on) {
         if (k->key != KEY_MOUSE)
             find_key(&A, k->key, k->mod);
+        return;
+    }
+    if (A.read.guide && k->key != KEY_MOUSE) {
+        guide_key(&A, k->key);
+        return;
+    }
+    if (!k->mod && k->key == KEY_F1) {
+        guide_toggle(&A);
+        return;
+    }
+    if ((k->mod & MOD_ALT) && k->key == 'h') {
+        guide_toggle(&A);
         return;
     }
     if (d->conflict && !A.conflict_hidden) {

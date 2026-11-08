@@ -247,6 +247,9 @@ vain, kun teksti, leveys tai vaultin muistiinpanojen joukko muuttuu.
 - Tab valitsee linkin ja Enter seuraa sitä, koska lukutilassa ei ole kursoria.
 - Näkyvissä on puskurin teksti, myös tallentamaton.
 
+**Ohje** (`Alt-h`, `F1`) on ohjelmaan käännettyä Markdownia, joka näytetään samalla
+asettelulla. F1:n lisäksi tarvitaan `Alt-h`, koska monet päätteet käyttävät F1:n itse.
+
 ### 6.2 Vieritys ilman koko dokumentin asettelua
 
 Vierityksen ankkuri on `(looginen rivi, visuaalinen rivi sen sisällä)`. Asettelu
@@ -376,6 +379,7 @@ asetuksissa, ja komentopaletti löytää kaiken.
 | `Ctrl-Z` `Ctrl-Y` | Undo, redo | `Ctrl-Q` | Lopeta |
 | `Alt-p` | Esikatselu / lähdeteksti | `Ctrl-S` | Tallenna heti |
 | `Alt-o` | Outline | `Alt-r` | Nimeä |
+| `Alt-h`, `F1` | Ohje | | |
 
 Leikepöytä kirjoittaa OSC 52:lla (dcjsonin `clip.c`). Liittäminen tulee päätteen
 bracketed pastena ja on yksi undo-askel. OSC 52:n lukua ei käytetä, koska useimmat

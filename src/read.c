@@ -15,6 +15,7 @@
 #include <string.h>
 #include <strings.h>
 
+#include "guide.h"
 #include "input.h"
 #include "layout.h"
 #include "nav.h"
@@ -670,10 +671,37 @@ static size_t row_of_line(const read_t *r, uint32_t line)
     return lo;
 }
 
+static void lay_out_guide(app_t *a)
+{
+    read_t *r = &a->read;
+    ed_t *e = &a->doc->ed;
+    r->n = r->nrows = r->nlinks = 0;
+    r->str.len = 0;
+    r->width = e->width;
+    r->tab = e->tab ? e->tab : 4;
+    r->ascii = !a->utf8;
+    r->guide_built = 1;
+    ctx_t c;
+    memset(&c, 0, sizeof c);
+    c.a = a;
+    c.r = r;
+    c.src_id = IDX_NONE;
+    const char *t = guide_text();
+    layout_text(&c, t, strlen(t), 0);
+}
+
 void read_sync(app_t *a)
 {
     read_t *r = &a->read;
     ed_t *e = &a->doc->ed;
+    if (r->guide) {
+        if (!r->guide_built || r->width != e->width) {
+            lay_out_guide(a);
+            if (r->top > max_top(a))
+                r->top = max_top(a);
+        }
+        return;
+    }
     int fresh = r->doc != a->doc;
     if (!fresh && r->rev == e->b.rev && r->width == e->width && (!a->v || r->gen == a->v->ix.gen))
         return;
@@ -821,6 +849,59 @@ int read_key(app_t *a, int key)
         return 1;
     default:
         return 0;
+    }
+}
+
+void guide_toggle(app_t *a)
+{
+    read_t *r = &a->read;
+    if (!r->guide) {
+        r->was_on = r->on;
+        r->was_top = r->top;
+        r->guide = 1;
+        r->guide_built = 0;
+        r->on = 1;
+        r->top = 0;
+        r->sel = -1;
+        a->comp.on = 0;
+        if (a->pn.focus != FOCUS_TEXT) {
+            a->pn.focus = FOCUS_TEXT;
+            app_geometry(a);
+        }
+        read_sync(a);
+        return;
+    }
+    r->guide = 0;
+    r->on = r->was_on;
+    r->doc = NULL; /* what is in the store is the guide */
+    r->rev = 0;
+    r->top = 0;
+    if (r->on) {
+        read_sync(a);
+        r->top = r->was_top > max_top(a) ? max_top(a) : r->was_top;
+    }
+    a->follow = 1;
+}
+
+void guide_key(app_t *a, int key)
+{
+    switch (key) {
+    case KEY_ESC:
+    case KEY_F1:
+    case 'q':
+        guide_toggle(a);
+        break;
+    case KEY_UP:
+    case KEY_DOWN:
+    case KEY_PGUP:
+    case KEY_PGDN:
+    case KEY_HOME:
+    case KEY_END:
+    case ' ':
+        read_key(a, key);
+        break;
+    default:
+        break;
     }
 }
 

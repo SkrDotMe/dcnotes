@@ -12,4 +12,8 @@ void read_click(app_t *a, int row, int col);
 void read_follow(app_t *a);            /* the selected link */
 void read_free(app_t *a);
 
+/* the guide is laid out like a note, and scrolls like one */
+void guide_toggle(app_t *a);
+void guide_key(app_t *a, int key);
+
 #endif

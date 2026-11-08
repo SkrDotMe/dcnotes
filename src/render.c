@@ -239,10 +239,14 @@ static void build_title(app_t *a)
     char left[PATH_MAX + 16], right[64] = "";
     const char *rel = nav_rel(a, d);
     snprintf(left, sizeof left, "%s%.*s", doc_dirty(d) ? (a->utf8 ? "\xe2\x97\x8f " : "* ") : "", PATH_MAX, rel ? rel : d->path);
+    if (a->read.guide)
+        snprintf(left, sizeof left, "Ohje");
     if (a->v && a->v->scanning)
         snprintf(right, sizeof right, "indeksoidaan %u", a->v->ix.live);
     else if (d->ed.readonly)
         snprintf(right, sizeof right, "vain luku");
+    else if (!a->read.guide)
+        snprintf(right, sizeof right, "Alt-h ohje");
     left_right(a, C_TITLE, left, right);
 }
 
@@ -288,6 +292,10 @@ static void build_status(app_t *a, size_t line, int col)
         slot = C_ALERT;
     } else if (d->job_on) {
         snprintf(left, sizeof left, "tallennetaan");
+    } else if (a->read.guide) {
+        snprintf(left, sizeof left, "ohje: nuolet vierittävät, Esc sulkee");
+        if (a->read.nrows)
+            snprintf(right, sizeof right, "%zu %%", a->read.top + (size_t)app_text_rows(a) >= a->read.nrows ? 100 : (a->read.top + (size_t)app_text_rows(a)) * 100 / a->read.nrows);
     } else if (a->read.on) {
         snprintf(left, sizeof left, "lukutila: Tab valitsee linkin, Enter seuraa, Alt-e muokkaa");
         if (a->read.nrows)

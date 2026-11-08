@@ -774,12 +774,13 @@ static void build_near(app_t *a)
 }
 
 enum { CMD_FIND, CMD_SEARCH, CMD_OPEN, CMD_NEW, CMD_DAILY, CMD_OUTLINE, CMD_NEAR, CMD_TAGS, CMD_ORPHANS, CMD_BROKEN,
-       CMD_TASKS, CMD_MENTIONS, CMD_TEMPLATE, CMD_FILES, CMD_LINKS, CMD_PREVIEW, CMD_SAVE, CMD_QUIT, CMD_RENAME, CMD_DELETE, CMD_UNSAVED, CMD_READ, CMD_THEME };
+       CMD_TASKS, CMD_MENTIONS, CMD_TEMPLATE, CMD_FILES, CMD_LINKS, CMD_PREVIEW, CMD_SAVE, CMD_QUIT, CMD_RENAME, CMD_DELETE, CMD_UNSAVED, CMD_READ, CMD_THEME, CMD_HELP };
 
 static const struct {
     int         id;
     const char *name;
 } COMMANDS[] = {
+    {CMD_HELP, "Ohje  (Alt-h)"},
     {CMD_OPEN, "Avaa muistiinpano  (Ctrl-O)"},
     {CMD_NEW, "Uusi muistiinpano  (Ctrl-N)"},
     {CMD_DAILY, "Päivän muistiinpano  (Alt-d)"},
@@ -915,7 +916,11 @@ static void run_command(app_t *a, int id)
     case CMD_BROKEN: views_open(a, LV_BROKEN); break;
     case CMD_TASKS: views_open(a, LV_TASKS); break;
     case CMD_MENTIONS: views_open(a, LV_MENTIONS); break;
-    case CMD_TEMPLATE: views_open(a, LV_TEMPLATES); break;
+    case CMD_TEMPLATE:
+        if (a->read.on) /* it goes into the text, so show the text */
+            read_toggle(a);
+        views_open(a, LV_TEMPLATES);
+        break;
     case CMD_FILES: panels_toggle(a, 1); break;
     case CMD_LINKS: panels_toggle(a, 0); break;
     case CMD_PREVIEW:
@@ -924,6 +929,7 @@ static void run_command(app_t *a, int id)
         break;
     case CMD_SAVE: doc_save_soon(a->doc); break;
     case CMD_QUIT: a->want_quit = 1; break;
+    case CMD_HELP: guide_toggle(a); break;
     case CMD_READ: read_toggle(a); break;
     case CMD_THEME: views_open(a, LV_THEMES); break;
     case CMD_RENAME: nav_sw_open(a, SW_RENAME); break;

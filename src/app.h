@@ -107,6 +107,9 @@ typedef struct {
 
 typedef struct {
     int         on;
+    int         guide, guide_built;    /* showing the guide, not the note */
+    int         was_on;                /* what to go back to from the guide */
+    size_t      was_top;
     const doc_t *doc;
     uint64_t    rev;
     uint32_t    gen;
