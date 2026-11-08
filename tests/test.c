@@ -27,6 +27,8 @@
 #include "layout.h"
 #include "nav.h"
 #include "ops.h"
+#include "read.h"
+#include "cli.h"
 #include "index.h"
 #include "save.h"
 #include "switcher.h"
@@ -1410,6 +1412,217 @@ static void test_rename(void)
     free(a);
 }
 
+/* ---- reading mode ------------------------------------------------------ */
+
+static const char *rrow(const app_t *a, size_t k)
+{
+    static char b[1024];
+    const rrow_t *w = &a->read.rows[k];
+    snprintf(b, sizeof b, "%.*s", (int)w->n, a->read.t + w->off);
+    return b;
+}
+
+static void read_open(app_t *a, const char *root, const char *name, int width)
+{
+    char *p = vault_path(root, name);
+    vault_rescan(a->v);
+    run_scan(a->v);
+    a->read.on = 0;
+    CHECK(nav_open_path(a, p, (size_t)-1, 1) == 0);
+    a->cols = width;
+    app_geometry(a);
+    read_toggle(a);
+}
+
+static int rows_are(app_t *a, const char *const *want, size_t n)
+{
+    int ok = a->read.nrows == n;
+    for (size_t i = 0; i < n && i < a->read.nrows; i++)
+        ok = ok && !strcmp(rrow(a, i), want[i]);
+    if (!ok) {
+        printf("  rows (%zu, wanted %zu):\n", a->read.nrows, n);
+        for (size_t i = 0; i < a->read.nrows; i++)
+            printf("    '%s'\n", rrow(a, i));
+    }
+    return ok;
+}
+
+#define ROWS(...)                                                           \
+    do {                                                                    \
+        static const char *const W_[] = {__VA_ARGS__};                      \
+        CHECK(rows_are(a, W_, ARRAY_LEN(W_)));                              \
+    } while (0)
+
+#define V_ "\xe2\x94\x82"
+#define H_ "\xe2\x94\x80"
+
+static int row_cells(const app_t *a, size_t k)
+{
+    const rrow_t *w = &a->read.rows[k];
+    int col = 0;
+    for (size_t i = 0; i < w->n;) {
+        int cells, pr;
+        i += layout_step(a->read.t + w->off, w->n, i, col, 4, &cells, &pr);
+        col += cells;
+    }
+    return col;
+}
+
+static void test_read(void)
+{
+    char root[PATH_MAX];
+    make_vault_dir(root, sizeof root, "rd");
+    app_t *a = calloc(1, sizeof *a);
+    ops_app(a, root);
+
+    /* what is hidden, what stays */
+    put_text(R("A.md"), "---\ntags: [x]\n---\n# Otsikko\n\n**b** [[B]]\n\n```\n[[code]]\n```\n%%pii%%\n");
+    put_text(R("B.md"), "# B\n");
+    read_open(a, root, "A.md", 40);
+    ROWS("Otsikko", "", "b B", "", "[[code]]");
+    CHECK(a->read.rows[0].heading == 1);
+    CHECK(a->read.nlinks == 1);
+    /* following a link keeps reading */
+    CHECK(read_key(a, '\t') == 1 && a->read.sel == 0);
+    CHECK(read_key(a, KEY_ENTER) == 1);
+    CHECK(strstr(a->doc->path, "B.md") && a->read.on);
+    read_sync(a);
+    ROWS("B");
+    nav_back(a);
+    read_sync(a);
+    CHECK(strstr(a->doc->path, "A.md"));
+
+    /* a table lines up */
+    put_text(R("T.md"), "| a | bb |\n|---|:-:|\n| ccc | d |\n| x |\n\nsen j\xc3\xa4lkeen\n");
+    read_open(a, root, "T.md", 40);
+    ROWS("\xe2\x94\x8c" H_ H_ H_ H_ H_ "\xe2\x94\xac" H_ H_ H_ H_ "\xe2\x94\x90",
+         V_ " a   " V_ " bb " V_,
+         "\xe2\x94\x9c" H_ H_ H_ H_ H_ "\xe2\x94\xbc" H_ H_ H_ H_ "\xe2\x94\xa4",
+         V_ " ccc " V_ " d  " V_,
+         V_ " x   " V_ "    " V_,
+         "\xe2\x94\x94" H_ H_ H_ H_ H_ "\xe2\x94\xb4" H_ H_ H_ H_ "\xe2\x94\x98",
+         "", "sen j\xc3\xa4lkeen");
+    CHECK(a->read.at[a->read.rows[1].off + strlen(V_) + 1] & MD_BOLD); /* the header */
+
+    put_text(R("R.md"), "| a |\n|--:|\n| bbb |\n");
+    read_open(a, root, "R.md", 40);
+    CHECK(!strcmp(rrow(a, 1), V_ "   a " V_));
+
+    /* formatting and links work inside cells; wide letters take two columns */
+    put_text(R("W.md"), "| \xe6\x97\xa5\xe6\x9c\xac | **b** |\n|---|---|\n| x | [[B]] |\n");
+    read_open(a, root, "W.md", 40);
+    CHECK(!strcmp(rrow(a, 1), V_ " \xe6\x97\xa5\xe6\x9c\xac " V_ " b " V_));
+    CHECK(!strcmp(rrow(a, 3), V_ " x    " V_ " B " V_));
+    CHECK(a->read.nlinks == 1 && a->read.links[0].row == 3);
+    const char *lt = a->read.t + a->read.links[0].a;
+    CHECK(*lt == 'B' && a->read.links[0].b == a->read.links[0].a + 1);
+    CHECK(row_cells(a, 1) == row_cells(a, 3));
+
+    /* too wide: it is cut to fit, and still lines up */
+    put_text(R("N.md"), "| aaaaaaaaaaaaaaaaaaaaaaaa | bbbbbbbbbbbbbbbbbb |\n|---|---|\n| c | d |\n");
+    read_open(a, root, "N.md", 20);
+    for (size_t i = 0; i < a->read.nrows; i++)
+        CHECK(row_cells(a, i) == 20);
+    CHECK(strstr(rrow(a, 1), "\xe2\x80\xa6"));
+
+    /* not tables */
+    put_text(R("No.md"), "a | b\nc | d\n\n```\n| a |\n|---|\n```\n");
+    read_open(a, root, "No.md", 40);
+    ROWS("a | b", "c | d", "", "| a |", "|---|");
+    /* a | in code or escaped is no border */
+    put_text(R("P.md"), "| `a|b` | c\\|d |\n|---|---|\n");
+    read_open(a, root, "P.md", 40);
+    CHECK(strstr(rrow(a, 1), "a|b") && strstr(rrow(a, 1), "c|d"));
+
+    /* embeds */
+    put_text(R("Sis.md"), "# S\nsis\xc3\xa4lt\xc3\xb6\n");
+    put_text(R("E.md"), "alku\n![[Sis]]\nloppu\n");
+    read_open(a, root, "E.md", 40);
+    ROWS("alku", V_ " Sis", V_ " S", V_ " sis\xc3\xa4lt\xc3\xb6", "loppu");
+    CHECK(a->read.rows[3].line == 1 && a->read.rows[4].line == 2); /* rows know where they came from */
+
+    put_text(R("Sec.md"), "# One\n1\n## Two\n2\n### Three\n3\n# Four\n4 ^b\n");
+    put_text(R("E2.md"), "![[Sec#Two]]\n");
+    read_open(a, root, "E2.md", 40);
+    ROWS(V_ " Sec", V_ " Two", V_ " 2", V_ " Three", V_ " 3");
+    put_text(R("E3.md"), "![[Sec#^b]]\n");
+    read_open(a, root, "E3.md", 40);
+    ROWS(V_ " Sec", V_ " 4 ");
+
+    /* in the middle of text, and missing: a mark, not an embed */
+    put_text(R("E4.md"), "x ![[Sis]]\n![[Ei]]\n![[Sec#Ei]]\n");
+    read_open(a, root, "E4.md", 40);
+    ROWS("x \xe2\x96\xb8Sis", "\xe2\x96\xb8" "Ei", "\xe2\x96\xb8Sec#Ei");
+
+    /* a cycle and a deep chain both end */
+    put_text(R("C1.md"), "c1\n![[C2]]\n");
+    put_text(R("C2.md"), "c2\n![[C1]]\n");
+    read_open(a, root, "C1.md", 40);
+    ROWS("c1", V_ " C2", V_ " c2", V_ " \xe2\x96\xb8" "C1");
+    put_text(R("Self.md"), "![[Self]]\n");
+    read_open(a, root, "Self.md", 40);
+    ROWS("\xe2\x96\xb8Self");
+    for (int i = 0; i < 8; i++) {
+        char n[16], b[32];
+        snprintf(n, sizeof n, "D%d.md", i);
+        snprintf(b, sizeof b, "d%d\n![[D%d]]\n", i, i + 1);
+        put_text(R(n), b);
+    }
+    read_open(a, root, "D0.md", 80);
+    int bars = 0;
+    for (size_t i = 0; i < a->read.nrows; i++) {
+        int d = 0;
+        for (const char *r = rrow(a, i); !strncmp(r, V_ " ", 4); r += 4)
+            d++;
+        if (d > bars)
+            bars = d;
+    }
+    CHECK(bars == 4);
+
+    /* what is unsaved is what is read, and an edit shows */
+    read_open(a, root, "Sis.md", 40);
+    read_toggle(a);
+    ed_doc_end(&a->doc->ed, 0);
+    ed_type(&a->doc->ed, 'z');
+    read_toggle(a);
+    CHECK(!strcmp(rrow(a, a->read.nrows - 1), "z"));
+    ed_undo(&a->doc->ed);
+    read_sync(a);
+    CHECK(strcmp(rrow(a, a->read.nrows - 1), "z"));
+
+    /* leaving puts the editor where the reader was */
+    {
+        sbuf_t o = {0};
+        for (int i = 0; i < 100; i++)
+            sb_str(&o, "rivi\n");
+        put_text(R("Long.md"), o.p);
+        sb_free(&o);
+    }
+    read_open(a, root, "Long.md", 40);
+    CHECK(a->read.nrows == 100);
+    read_scroll(a, 30);
+    CHECK(a->read.top == 30);
+    read_scroll(a, 1000);
+    CHECK(a->read.top == 100 - (size_t)app_text_rows(a));
+    read_scroll(a, -1000);
+    read_scroll(a, 30);
+    read_toggle(a);
+    CHECK(buf_line_of(&a->doc->ed.b, a->doc->ed.cur) == 30);
+
+    read_free(a);
+    ops_done(a);
+    free(a);
+
+    /* the configuration file: one line changes, the rest stays */
+    const char *cf = tp("cfg");
+    char err[200];
+    put_text(cf, "# oma\ntheme = nord\ntab-width = 2\n");
+    CHECK(cli_config_save(cf, "theme", "mono", err, sizeof err) == 0);
+    CHECK(file_is_s(cf, "# oma\ntheme = mono\ntab-width = 2\n"));
+    CHECK(cli_config_save(cf, "preview", "off", err, sizeof err) == 0);
+    CHECK(file_is_s(cf, "# oma\ntheme = mono\ntab-width = 2\npreview = off\n"));
+}
+
 /* run the program without a terminal; its output is returned */
 static char *run_out(const char *args, int *status)
 {
@@ -2642,6 +2855,32 @@ static void test_e2e_vault(void)
     }
     CHECK(kept);
 
+    /* reading mode: nothing typed reaches the note, a hostile cell stays harmless */
+    put_text(V("Luku.md"), "| a\x1b]0;HUIJAUS\x07 |\n|---|\n| b |\n");
+    pty_drain(&t, 200);
+    pty_keys(&t, CTRL_O);
+    pty_keys(&t, "luku");
+    pty_keys(&t, "\r");
+    pty_drain(&t, 100);
+    pty_clear(&t);
+    pty_keys(&t, "\x1b" "e");
+    CHECK(pty_wait(&t, "lukutila", 2000));
+    CHECK(pty_seen(&t, "\xe2\x94\x8c"));
+    CHECK(!pty_seen(&t, "\x1b]0;HUIJAUS"));
+    pty_keys(&t, "xyz\x7f");
+    pty_keys(&t, "\x1b" "e");
+    pty_drain(&t, 1300);
+    CHECK(file_is_s(V("Luku.md"), "| a\x1b]0;HUIJAUS\x07 |\n|---|\n| b |\n"));
+
+    /* a theme is chosen from a list */
+    pty_clear(&t);
+    pty_keys(&t, "\x10");
+    pty_keys(&t, "teema");
+    pty_keys(&t, "\r");
+    CHECK(pty_wait(&t, "gruvbox", 2000));
+    pty_keys(&t, "\x1b");
+    pty_drain(&t, 60);
+
     /* A missing note keeps the spelling of its link */
     put_file(V("Isot.md"), "[[IsoNimi]]", 11);
     pty_drain(&t, 200);
@@ -2729,7 +2968,7 @@ int main(int argc, char **argv)
         {"index", test_index},               {"vault", test_vault},
         {"save", test_save_basic},           {"save conflicts", test_save_conflict},
         {"save chaos", test_save_chaos},     {"document", test_doc},
-        {"rename and trash", test_rename},   {"batch commands", test_batch},
+        {"reading mode", test_read},         {"rename and trash", test_rename},   {"batch commands", test_batch},
         {"end to end", test_e2e},            {"end to end, vault", test_e2e_vault},
     };
     for (size_t i = 0; i < ARRAY_LEN(T); i++) {

@@ -12,7 +12,9 @@
 
 #include "input.h"
 #include "nav.h"
+#include "read.h"
 #include "render.h"
+#include "theme.h"
 #include "utf8.h"
 
 #define MAX_ITEMS  5000
@@ -45,7 +47,7 @@ static pitem_t *item(lv_t *l, const char *t, size_t n, int depth, int kind)
 
 static int filtered_mode(int m)
 {
-    return m == LV_TAGS || m == LV_ORPHANS || m == LV_BROKEN || m == LV_OUTLINE || m == LV_NEIGHBOURS || m == LV_PALETTE || m == LV_TEMPLATES;
+    return m == LV_TAGS || m == LV_ORPHANS || m == LV_BROKEN || m == LV_OUTLINE || m == LV_NEIGHBOURS || m == LV_PALETTE || m == LV_TEMPLATES || m == LV_THEMES;
 }
 
 static void refilter(lv_t *l)
@@ -497,6 +499,30 @@ static void build_diff(app_t *a)
     free(disk);
 }
 
+static void build_themes(app_t *a)
+{
+    for (int i = 0; i < theme_count(); i++) {
+        pitem_t *it = item(&a->lv, theme_name(i), strlen(theme_name(i)), 0, P_THEME);
+        if (it)
+            it->note = (uint32_t)i;
+    }
+    a->lv.sel = (size_t)a->theme;
+}
+
+static void set_theme(app_t *a, int t)
+{
+    char msg[200], err[160];
+    a->theme = t;
+    render_invalidate(1);
+    if (a->cfg.no_config)
+        snprintf(msg, sizeof msg, "teema %s (ei tallennettu: --no-config)", theme_name(t));
+    else if (cli_config_save(a->cfg.config, "theme", theme_name(t), err, sizeof err) == 0)
+        snprintf(msg, sizeof msg, "teema %s tallennettu", theme_name(t));
+    else
+        snprintf(msg, sizeof msg, "teema %s (ei tallennettu: %.120s)", theme_name(t), err);
+    set_msg(a, msg, 0);
+}
+
 static void build_unsaved(app_t *a)
 {
     for (int i = 0; i < a->ndocs; i++)
@@ -748,7 +774,7 @@ static void build_near(app_t *a)
 }
 
 enum { CMD_FIND, CMD_SEARCH, CMD_OPEN, CMD_NEW, CMD_DAILY, CMD_OUTLINE, CMD_NEAR, CMD_TAGS, CMD_ORPHANS, CMD_BROKEN,
-       CMD_TASKS, CMD_MENTIONS, CMD_TEMPLATE, CMD_FILES, CMD_LINKS, CMD_PREVIEW, CMD_SAVE, CMD_QUIT, CMD_RENAME, CMD_DELETE, CMD_UNSAVED };
+       CMD_TASKS, CMD_MENTIONS, CMD_TEMPLATE, CMD_FILES, CMD_LINKS, CMD_PREVIEW, CMD_SAVE, CMD_QUIT, CMD_RENAME, CMD_DELETE, CMD_UNSAVED, CMD_READ, CMD_THEME };
 
 static const struct {
     int         id;
@@ -772,6 +798,8 @@ static const struct {
     {CMD_RENAME, "Nimeä muistiinpano  (Alt-r)"},
     {CMD_DELETE, "Siirrä roskakoriin"},
     {CMD_UNSAVED, "Tallentamattomat muistiinpanot"},
+    {CMD_READ, "Lukutila  (Alt-e)"},
+    {CMD_THEME, "Vaihda teema"},
     {CMD_PREVIEW, "Esikatselu / lähdeteksti  (Alt-p)"},
     {CMD_SAVE, "Tallenna  (Ctrl-S)"},
     {CMD_QUIT, "Lopeta  (Ctrl-Q)"},
@@ -831,7 +859,7 @@ static void start_mentions(app_t *a)
 void views_open(app_t *a, int mode)
 {
     lv_t *l = &a->lv;
-    if (!a->v && mode != LV_OUTLINE && mode != LV_PALETTE && mode != LV_DIFF && mode != LV_UNSAVED) {
+    if (!a->v && mode != LV_OUTLINE && mode != LV_PALETTE && mode != LV_DIFF && mode != LV_UNSAVED && mode != LV_THEMES) {
         set_msg(a, "Tämä toimii vain vaultissa.", 1);
         return;
     }
@@ -851,6 +879,7 @@ void views_open(app_t *a, int mode)
     case LV_TEMPLATES: build_templates(a); break;
     case LV_DIFF: build_diff(a); break;
     case LV_UNSAVED: build_unsaved(a); break;
+    case LV_THEMES: build_themes(a); break;
     case LV_MENTIONS: start_mentions(a); break;
     case LV_TASKS:
         l->job = 1;
@@ -895,6 +924,8 @@ static void run_command(app_t *a, int id)
         break;
     case CMD_SAVE: doc_save_soon(a->doc); break;
     case CMD_QUIT: a->want_quit = 1; break;
+    case CMD_READ: read_toggle(a); break;
+    case CMD_THEME: views_open(a, LV_THEMES); break;
     case CMD_RENAME: nav_sw_open(a, SW_RENAME); break;
     case CMD_DELETE: nav_ask_delete(a); break;
     case CMD_UNSAVED: views_open(a, LV_UNSAVED); break;
@@ -1065,6 +1096,10 @@ static void activate(app_t *a)
         search_start(a);
         return;
     }
+    case P_THEME:
+        views_close(a);
+        set_theme(a, (int)it.note);
+        return;
     case P_DOC: {
         char b[PATH_MAX + 1];
         snprintf(b, sizeof b, "%.*s", (int)it.len, l->all.text.p + it.text);

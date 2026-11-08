@@ -6,8 +6,7 @@ tiedostoja, `[[wikilinkit]]`, takaisinviittaukset, tagit, haku ja live-esikatsel
 Se noudattaa dcjsonin mallia: ei riippuvuuksia (vain libc, ei ncursesia),
 yksisäikeinen `poll()`-silmukka, erotuspohjainen piirto ja sama Makefile-rakenne.
 
-Tämä on suunnitelma. Vaiheet 1–5 (editori, tallennus, live-esikatselu, vault, haku
-ja nimeäminen, luku 13) on toteutettu, vaihe 6 ei. Suorituskykyluvut ovat tavoitteita, joita ei ole mitattu, ellei toisin mainita.
+Kaikki kuusi vaihetta (luku 13) on toteutettu. Mitatut luvut ovat luvussa 12.
 
 ## 1. Tavoitteet ja rajaus
 
@@ -16,10 +15,10 @@ ja nimeäminen, luku 13) on toteutettu, vaihe 6 ei. Suorituskykyluvut ovat tavoi
 | Tiedostot ovat ainoa totuus | Ei tietokantaa eikä pysyvää indeksiä (luku 3) | – |
 | Sama kansio toimii Obsidianissa | Sama syntaksi, muuttumattomat tavut (luku 4) | Tallennus ilman muokkausta ei kirjoita mitään |
 | Muistiinpano ei katoa | Atominen tallennus, ristiriitojen tunnistus, roskakori (luku 7) | Sähkökatko menettää enintään viime sekunnin |
-| Nopea avaus | Indeksointi taustalla viipaleissa | Ensimmäinen ruutu ≈30 ms, 10 000 muistiinpanoa < 0,5 s (mitattu välimuistista, 35 MiB: 221 ms) |
+| Nopea avaus | Indeksointi taustalla viipaleissa | Ensimmäinen ruutu ≈30 ms, 10 000 muistiinpanoa < 0,5 s (mitattu: 36 ms ja 237 ms) |
 | Pieni muisti | Sisältöä ei pidetä muistissa | ≈500 B muistiinpanoa kohden + avoimet puskurit (mitattu 20 linkillä ja 22 tagilla: 805 B) |
-| Pieni ohjelma | Vain libc, LTO | ≈300 KiB riisuttuna (vaihe 5 mitattu: 199 KiB) |
-| Toimii SSH:n yli | Vain muuttuneet rivit, OSC 52 -leikepöytä | Merkin kirjoitus ≈ yksi rivi liikennettä |
+| Pieni ohjelma | Vain libc, LTO | ≈300 KiB riisuttuna (mitattu: 215 KiB) |
+| Toimii SSH:n yli | Vain muuttuneet rivit, OSC 52 -leikepöytä | Merkin kirjoitus ≈ yksi rivi liikennettä (mitattu 120×40-ikkunassa: 305 B) |
 | Lepää levossa | Ei ajastimia ilman syytä | `poll(-1)`, kun mikään ei odota |
 | Turvallinen | Muistiinpanon tavut eivät ohjaa päätettä eivätkä aja mitään (luku 11) | – |
 
@@ -235,8 +234,18 @@ käsittelevät vain näyttötekstiä eivätkä tiedä piilotuksesta mitään. Ka
 vain hiiri ja valinnan korostus. Pystysuora liike käyttää kohderivin raakatekstiä,
 koska rivi muuttuu raa'aksi kursorin saapuessa.
 
-Lukutila (`Alt-e`) käyttää samaa asettelua, ja lisäksi taulukot tasataan ja
-`![[upotukset]]` avataan (syvyys ≤ 4, syklit estetään).
+**Lukutila** (`Alt-e`) ei kulje editorin rivilogiikan kautta, koska taulukot ja
+upotukset tekevät rivejä, joita lähteessä ei ole. Muistiinpano asetellaan kerran
+valmiiksi riviluetteloksi, ja vieritys on indeksin siirtoa. Se asetellaan uudelleen
+vain, kun teksti, leveys tai vaultin muistiinpanojen joukko muuttuu.
+
+- Frontmatter, koodiaidat ja kommentit eivät näy.
+- Taulukot tasataan, ja liian leveät solut katkaistaan merkillä `…`. Yli 500 rivin tai
+  32 sarakkeen taulukko näytetään tavallisina riveinä.
+- Rivi, jolla on pelkkä `![[upotus]]`, avataan paikalleen, myös `#otsikko` ja `^lohko`.
+  Syvyys on enintään 4, ja sykli jää merkiksi.
+- Tab valitsee linkin ja Enter seuraa sitä, koska lukutilassa ei ole kursoria.
+- Näkyvissä on puskurin teksti, myös tallentamaton.
 
 ### 6.2 Vieritys ilman koko dokumentin asettelua
 
@@ -334,7 +343,7 @@ jotta mikään ei tallenna sitä takaisin. Saman niminen saa perään numeron.
 * **Muistiinpanon haku** (`Ctrl-F`) korostaa osumat ja näyttää niiden määrän. Molemmat
   haut ohittavat kirjainkoon ja koostemuodon: `Ä`, `ä` ja hajotettu `ä` ovat sama.
 * **Haussa on yksi polku eikä käänteistä indeksiä.** Muisti pysyy pienenä, ja
-  10 000 tiedostoa on arviolta alle 0,3 s välimuistista. Jos se ei riitä, lisätään
+  10 000 tiedostoa (35 MiB) kesti mitattuna 51 ms välimuistista. Jos se ei riitä, lisätään
   muistiinpanokohtainen trigrammi-Bloom-suodin (luku 13).
 * **Suodattimet:** `tag:`, `path:`, `file:`, `line:` ja lainausmerkit. Regexiä ei ole
   ensimmäisessä versiossa.
@@ -438,7 +447,34 @@ epäluotettavaa.
 | Lohkotilat satunnaisilla muokkauksilla | Inkrementaalinen tulos on sama kuin laskettuna alusta |
 | Patologiset rivit raja-arvolla | Jäsennys pysyy lineaarisena (mitattu pahin 64 KiB: alle 3 ms sanitizereilla) |
 | inotify-ylivuoto ja massamuutokset (`git checkout`) | Indeksi päätyy oikeaan tilaan |
-| `tests/gen.c` + `bench.sh` | Taulukon 1 tavoitteet mitataan ja kirjataan tähän tiedostoon |
+| Lukutila | Taulukot tasan myös leveillä merkeillä, syklit ja syvät upotukset päättyvät, kirjoitus ei pääse muistiinpanoon |
+| `make bench` | Alla olevat luvut oikeasta ohjelmasta pseudopäätteessä |
+
+### Mitattu
+
+10 000 muistiinpanoa, 35 MiB, 20 linkkiä ja 22 tagia kussakin, tiedostot välimuistissa.
+i5-10400F, WSL2, ext4, `make bench`. Ikkuna 120×40.
+
+| Mitta | Tulos | Tavoite |
+|---|---|---|
+| Ensimmäinen ruutu vaultissa | 36 ms | ≈30 ms |
+| Koko vaultin indeksointi | 237 ms | < 500 ms |
+| Uudelleenkäynti, ei muutoksia | 14 ms | – |
+| Muisti | 805 B muistiinpanoa kohden | ≈500 B, ylittyi |
+| Ohjelman koko | 215 KiB | ≈300 KiB |
+| Näppäimestä ruudulle (sis. päätteen) | 0,3 ms, pahin 0,9 ms | – |
+| Kirjain SSH:n yli | 305 B | ≈ yksi rivi |
+| Nuolinäppäin SSH:n yli | 178 B | – |
+| Takaisinviittaukset | 1,5 ms | ≈ 1 ms |
+| Pikahaku | 1,2 ms | – |
+| Haku koko vaultista | 51 ms | < 300 ms |
+| Haku tagilla | 0,8 ms | – |
+| Tallennuksen fork | 0,17 ms (10 MiB RSS) | < 1 ms |
+| Tallennus kokonaan, `fsync` mukana | 0,5 ms | – |
+| Lepotilan heräämiset | 0 | 0 |
+
+Muisti ylittyi tavoitteesta, koska testin muistiinpanoissa on paljon linkkejä ja tageja.
+Kylmää levyä ja hidasta verkkolevyä ei ole mitattu.
 
 ## 13. Toteutusjärjestys
 
@@ -451,11 +487,11 @@ Rivimäärät ovat karkeita arvioita.
 | 3 ✓ | `vault`, `index`, `nav`, pikahaku, linkit, takaisinviittaukset, paneelit | 2 000 | Käyttökelpoinen arkikäyttöön |
 | 4 ✓ | Haku (muistiinpano ja vault, kirjainkoon taitto), tagit, outline, naapurusto, päivän muistiinpano, mallit, komentopaletti | 1 200 | Obsidian-vertailu läpi |
 | 5 ✓ | Nimeäminen, poisto, ristiriitanäkymä, eräkäyttö | 1 000 | Nimeämiskorpus läpi |
-| 6 | Lukutila, taulukot, upotukset, teemat, mittaukset | 800 | Tulokset kirjattu tähän tiedostoon |
+| 6 ✓ | Lukutila, taulukot, upotukset, teemat, mittaukset | 800 | Tulokset kirjattu tähän tiedostoon |
 
 Tallennus tulee vaiheessa 1 tarkoituksella: kaikki myöhempi käyttö nojaa siihen.
 
-**Myöhemmin mahdollista:** levyvälimuisti indeksille, trigrammi-Bloom hakuun,
+**Myöhemmin mahdollista:** riippuva sisennys rivittyville listoille, `follow-symlinks`, roskakorista palauttaminen, levyvälimuisti indeksille, trigrammi-Bloom hakuun,
 otsikoiden taitto, jaettu näkymä, Vim-tila, kitty- tai sixel-kuvat, Landlock
 (vaatii erillisen auki pidettävän apuprosessin `xdg-open`ille, koska rajoitus periytyy).
 
@@ -471,11 +507,12 @@ otsikoiden taitto, jaettu näkymä, Vim-tila, kitty- tai sixel-kuvat, Landlock
   näyttää siirtyvän väärin yksittäisillä riveillä. Oma leveystaulu ei poista tätä.
 - **Sähkökatkoa ei ole testattu.** Kaaostestit tappavat prosessin joka vaiheessa, mutta
   `fsync`-järjestyksen kestävyys oikeassa virtakatkossa on päätelty, ei mitattu.
-- **Erittäin pitkä rivi:** asettelu käy näkyvän rivin läpi jokaisessa ruudussa, joten
-  monen megatavun yksirivinen tiedosto hidastaa. Tavallisissa muistiinpanoissa rivit
-  ovat lyhyitä, joten tätä ei ole optimoitu.
-- **Fork suuressa vaultissa:** sivutaulujen kopiointi kasvaa muistin mukana. Tämän
-  oletetaan olevan alle millisekunnin luokkaa tavoitekoolla, mutta sitä ei ole mitattu.
+- **Erittäin pitkä rivi:** asettelu käy näkyvän rivin läpi jokaisessa ruudussa. Mitattuna
+  8 MiB:n rivi vie 65–95 ms ruutua kohden. Tavallisissa muistiinpanoissa rivit ovat
+  lyhyitä, joten tätä ei ole optimoitu.
+- **Fork suuressa vaultissa:** sivutaulujen kopiointi kasvaa muistin mukana. 10 000
+  muistiinpanolla (10 MiB RSS) fork vie 0,17 ms, joten tämä ei ole ongelma vielä
+  kymmenkertaisellakaan koolla.
 - **Editori on iso osa koodia.** Bugit siinä tuhoavat dataa, toisin kuin katselimissa
   kuten dcjson. Siksi tallennus, undo ja satunnaistestit ovat ensimmäisessä vaiheessa.
 - **Nimi:** "Obsidian" jätetään pois tuotteen nimestä ja markkinoinnista, ja

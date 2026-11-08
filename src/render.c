@@ -10,6 +10,7 @@
 
 #include "layout.h"
 #include "nav.h"
+#include "read.h"
 #include "terminal.h"
 #include "theme.h"
 #include "utf8.h"
@@ -183,6 +184,41 @@ static int build_text_row(app_t *a, size_t line_off, size_t from, size_t to)
     return col;
 }
 
+/* reading mode: one finished row */
+static int build_read_row(app_t *a, size_t k)
+{
+    const read_t *r = &a->read;
+    const rrow_t *w = &r->rows[k];
+    const char *t = r->t + w->off;
+    const rlink_t *lnk = r->sel >= 0 && (size_t)r->sel < r->nlinks && r->links[r->sel].row == k ? &r->links[r->sel] : NULL;
+    int cs = -1, cx = -1, csel = -1, col = 0;
+    for (size_t i = 0; i < w->n;) {
+        int cells, pr, slot, x;
+        size_t l = layout_step(t, w->n, i, col, r->tab, &cells, &pr);
+        if (col + cells > r->width)
+            break;
+        size_t at = w->off + i;
+        int sel = lnk && at >= lnk->a && at < lnk->b;
+        style_of(r->at[at], w->heading, &slot, &x);
+        if (slot != cs || x != cx || sel != csel) {
+            set_style(a, slot, x, sel);
+            cs = slot;
+            cx = x;
+            csel = sel;
+        }
+        if (t[i] == '\t')
+            spaces(cells);
+        else if (pr && (a->utf8 || (l == 1 && (unsigned char)t[i] < 0x80)))
+            sb_put(&L, t + i, l);
+        else
+            put_bad(a, cells);
+        col += cells;
+        i += l;
+    }
+    sb_str(&L, "\x1b[0m");
+    return col;
+}
+
 static void left_right(app_t *a, int slot, const char *left, const char *right)
 {
     int rw = cells_of(right), room = a->cols - 2 - rw;
@@ -252,6 +288,10 @@ static void build_status(app_t *a, size_t line, int col)
         slot = C_ALERT;
     } else if (d->job_on) {
         snprintf(left, sizeof left, "tallennetaan");
+    } else if (a->read.on) {
+        snprintf(left, sizeof left, "lukutila: Tab valitsee linkin, Enter seuraa, Alt-e muokkaa");
+        if (a->read.nrows)
+            snprintf(right, sizeof right, "%zu %%", a->read.top + (size_t)app_text_rows(a) >= a->read.nrows ? 100 : (a->read.top + (size_t)app_text_rows(a)) * 100 / a->read.nrows);
     } else if (doc_dirty(d)) {
         snprintf(left, sizeof left, "tallentamatta");
     } else if (!d->disk.exists) {
@@ -372,6 +412,7 @@ static const char *lv_title(int mode)
     case LV_DIFF: return " Erot ";
     case LV_UNSAVED: return " Tallentamattomat ";
     case LV_REPORT: return " Nimeäminen ";
+    case LV_THEMES: return " Teema: ";
     default: return " ";
     }
 }
@@ -530,6 +571,8 @@ void render_frame(app_t *a)
     int cc, cy = -1, hidden = 0, changed = 0;
     ed_pos(e, &cl, &cr, &cc);
 
+    if (a->read.on)
+        read_sync(a);
     size_t l = e->top, r = e->top_row;
     int have = 0, framed = a->rows > 3;
     int text_last = a->rw == 0;
@@ -545,7 +588,7 @@ void render_frame(app_t *a)
         }
         /* the text moves on under an overlay too */
         int on_doc = 0;
-        for (;;) {
+        for (; !a->read.on;) {
             if (l >= e->b.nl)
                 break;
             if (!have) {
@@ -589,6 +632,8 @@ void render_frame(app_t *a)
                     cy = y;
                 size_t to = r + 1 < e->wr.n ? e->wr.row[r + 1] : e->v.n;
                 col = build_text_row(a, buf_line_start(&e->b, l), e->wr.row[r], to);
+            } else if (a->read.on && a->read.top + (size_t)text_y < a->read.nrows) {
+                col = build_read_row(a, a->read.top + (size_t)text_y);
             } else {
                 x = text_last ? a->x0 : x;
             }

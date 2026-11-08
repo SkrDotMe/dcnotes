@@ -16,6 +16,8 @@ int  nav_create(app_t *a, const char *name, size_t n, const char *sub);
 void nav_back(app_t *a);
 void nav_forward(app_t *a);
 void nav_follow(app_t *a);          /* the link under the cursor */
+/* kind: 0 a note, 1 an address, 2 an embed */
+void nav_follow_target(app_t *a, int kind, const char *t, size_t n, const char *sub);
 void nav_confirm_yes(app_t *a);     /* the question in a->confirm got a yes */
 void nav_ask_rename(app_t *a, const char *name, size_t n);
 void nav_ask_delete(app_t *a);

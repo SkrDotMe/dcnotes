@@ -14,9 +14,9 @@
 #define HIST_MAX 128
 #define COMP_MAX 8
 
-enum { P_DIR, P_NOTE, P_HEAD, P_BACK_NOTE, P_BACK_LINE, P_OUT, P_OUT_BROKEN, P_CMD, P_TAG, P_HEADING, P_TEMPLATE, P_DIFF_DISK, P_DIFF_MINE, P_DOC };
+enum { P_DIR, P_NOTE, P_HEAD, P_BACK_NOTE, P_BACK_LINE, P_OUT, P_OUT_BROKEN, P_CMD, P_TAG, P_HEADING, P_TEMPLATE, P_DIFF_DISK, P_DIFF_MINE, P_DOC, P_THEME };
 enum { FOCUS_TEXT, FOCUS_LEFT, FOCUS_RIGHT };
-enum { LV_OFF, LV_SEARCH, LV_TAGS, LV_ORPHANS, LV_BROKEN, LV_TASKS, LV_OUTLINE, LV_NEIGHBOURS, LV_PALETTE, LV_MENTIONS, LV_TEMPLATES, LV_DIFF, LV_UNSAVED, LV_REPORT };
+enum { LV_OFF, LV_SEARCH, LV_TAGS, LV_ORPHANS, LV_BROKEN, LV_TASKS, LV_OUTLINE, LV_NEIGHBOURS, LV_PALETTE, LV_MENTIONS, LV_TEMPLATES, LV_DIFF, LV_UNSAVED, LV_REPORT, LV_THEMES };
 enum { ASK_OPEN, ASK_RENAME, ASK_DELETE };
 
 typedef struct {
@@ -92,6 +92,39 @@ typedef struct {
     uint64_t rev;
 } find_t;
 
+/* reading mode */
+typedef struct {
+    uint32_t off, n;    /* in t and at */
+    uint32_t line;      /* the source line it came from */
+    uint8_t  heading;
+} rrow_t;
+
+typedef struct {
+    uint32_t row, a, b; /* the bytes of the link in t */
+    uint32_t target, tlen, sub, sublen; /* in str */
+    uint8_t  kind;
+} rlink_t;
+
+typedef struct {
+    int         on;
+    const doc_t *doc;
+    uint64_t    rev;
+    uint32_t    gen;
+    int         width, tab, ascii;
+    char       *t;
+    uint16_t   *at;
+    size_t      n, cap;
+    rrow_t     *rows;
+    size_t      nrows, rcap, top;
+    rlink_t    *links;
+    size_t      nlinks, lcap;
+    int         sel;
+    sbuf_t      str;
+    md_line_t   ml;
+    view_t      v;
+    wrap_t      wr;
+} read_t;
+
 typedef struct {
     char  *path;
     size_t cur;
@@ -113,6 +146,7 @@ typedef struct {
     comp_t    comp;
     lv_t      lv;
     find_t    find;
+    read_t    read;
     int       want_quit;
     int       cols, rows;
     int       theme, color_mode, utf8;

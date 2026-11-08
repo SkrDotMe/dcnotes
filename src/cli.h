@@ -33,6 +33,10 @@ const char *cli_usage(void);
  * win.  path NULL = the default file, which may be missing.  0, or -1. */
 int         cli_config(config_t *c, const char *path, char *err, size_t cap);
 
+/* Set `key = value` in the configuration file (NULL = the default one),
+ * replacing the file atomically.  Everything else in it stays.  0, or -1. */
+int         cli_config_save(const char *path, const char *key, const char *value, char *err, size_t cap);
+
 /* A vault may come from someone else, so <vault>/.dcnotes/config can only
  * set where daily notes and templates are.  Anything else in it is ignored. */
 void        cli_vault_config(config_t *c, const char *path);

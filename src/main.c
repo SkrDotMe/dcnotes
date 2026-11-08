@@ -20,6 +20,7 @@
 #include "batch.h"
 #include "input.h"
 #include "nav.h"
+#include "read.h"
 #include "render.h"
 #include "terminal.h"
 #include "theme.h"
@@ -245,6 +246,13 @@ static void mouse_key(const kev_t *k)
             panels_click(&A, left, k->my - 1);
         return;
     }
+    if (A.read.on) {
+        if (wheel)
+            read_scroll(&A, k->mb == 64 ? -3 : 3);
+        else if (k->mb == 0 && !k->mrelease)
+            read_click(&A, k->my - 1, k->mx - A.x0 - A.margin);
+        return;
+    }
     if (wheel) {
         ed_scroll(e, rows, k->mb == 64 ? -3 : 3);
         A.follow = 0;
@@ -447,7 +455,13 @@ static void handle_key(const kev_t *k)
         switch (k->key) {
         case KEY_LEFT: nav_back(&A); return;
         case KEY_RIGHT: nav_forward(&A); return;
-        case KEY_ENTER: nav_follow(&A); return;
+        case KEY_ENTER:
+            if (A.read.on)
+                read_follow(&A);
+            else
+                nav_follow(&A);
+            return;
+        case 'e': read_toggle(&A); return;
         case 't': panels_toggle(&A, 1); return;
         case 'b': panels_toggle(&A, 0); return;
         case 'f': views_open(&A, LV_SEARCH); return;
@@ -468,6 +482,8 @@ static void handle_key(const kev_t *k)
             return;
         }
         if (k->key == 6) { /* Ctrl-F */
+            if (A.read.on)
+                read_toggle(&A); /* finding happens in the text */
             find_open(&A);
             return;
         }
@@ -476,12 +492,20 @@ static void handle_key(const kev_t *k)
             return;
         }
         if (k->key == 29) { /* Ctrl-] */
-            nav_follow(&A);
+            if (A.read.on)
+                read_follow(&A);
+            else
+                nav_follow(&A);
             A.follow = 1;
             return;
         }
     }
     A.msg[0] = '\0';
+    if (A.read.on) { /* nothing below this may change the text */
+        if (!k->mod)
+            read_key(&A, k->key);
+        return;
+    }
     A.follow = 1;
     if (comp_key(k)) {
         if (!A.comp.on)
@@ -967,6 +991,7 @@ int main(int argc, char **argv)
     r = run();
 
     render_free();
+    read_free(&A);
     views_free(&A);
     panels_free(&A);
     nav_free(&A);

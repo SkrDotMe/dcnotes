@@ -52,8 +52,8 @@ build/bench: $(LIB_SRC) $(HDR) tests/bench.c
 	@mkdir -p build
 	$(CC) $(CPPFLAGS) $(STD) -O2 $(WARN) $(LIB_SRC) tests/bench.c -o $@
 
-bench: build/bench
-	./build/bench $(BENCH_ARGS)
+bench: build/bench dcnotes
+	./build/bench $(or $(BENCH_ARGS),10000) ./dcnotes
 
 install: dcnotes
 	install -D -m 0755 dcnotes $(DESTDIR)$(PREFIX)/bin/dcnotes

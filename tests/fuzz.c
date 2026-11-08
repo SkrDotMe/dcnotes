@@ -17,7 +17,9 @@
 #include "switcher.h"
 #include "layout.h"
 #include "md.h"
+#include "nav.h"
 #include "ops.h"
+#include "read.h"
 #include "utf8.h"
 #include "util.h"
 #include "view.h"
@@ -52,6 +54,7 @@ static const char *const TOK[] = {
     "\xe6\x97\xa5", "\xf0\x9f\x91\xa9\xe2\x80\x8d\xf0\x9f\x92\xbb", "\xcc\x8a", "\xff", "\xc3", "\xe2\x80", "\x1b", "\x07",
     "\xe2\x80\xae", "\xc2\x9b", "tags:", "aliases:", "tags: [a, b]", "[a](b)", "[[x|y]]", "[[x#y]]",
     "[[Old]]", "[[old#h|a]]", "![[Old]]", "[m](Old.md)", "[m](<Old.md>)", "[m](./Old.md#h)", "[m](../Old.md)", "<!--", "-->",
+    "|", "|---|", "|:-:|", "| a | b |", "![[Src]]", "![[Src#h]]", "![[Old#^x]]",
 };
 
 static size_t gen(char *b, size_t cap)
@@ -328,6 +331,51 @@ static void fuzz_rename(app_t *a, const char *root)
     }
 }
 
+/* reading mode on real notes: cycles, tables, anything */
+static void fuzz_read(app_t *a, const char *root)
+{
+    char s[8192], p[1200];
+    size_t n = 0;
+    while (n < 3000) {
+        n += gen(s + n, sizeof s - n > 1500 ? 1500 : sizeof s - n);
+        if (n + 1 < sizeof s)
+            s[n++] = '\n';
+    }
+    memcpy(g_last, s, n);
+    g_last_n = n;
+    snprintf(p, sizeof p, "%s/Src.md", root);
+    FILE *f = fopen(p, "w");
+    if (!f || fwrite(s, 1, n, f) != n)
+        die("cannot write");
+    fclose(f);
+    vault_rescan(a->v);
+    while (vault_step(a->v, NS_PER_SEC)) {
+    }
+    a->cols = 10 + (int)rnd(150);
+    a->rows = 24;
+    a->read.on = 0;
+    if (nav_open_path(a, p, (size_t)-1, 1) != 0)
+        die("open");
+    read_toggle(a);
+    const read_t *r = &a->read;
+    for (size_t i = 0; i < r->nrows; i++)
+        if (r->rows[i].off > r->n || r->rows[i].n > r->n - r->rows[i].off)
+            die("read row out of range");
+    for (size_t i = 0; i < r->nlinks; i++) {
+        const rlink_t *L = &r->links[i];
+        if (L->row >= r->nrows || L->a >= L->b || L->b > r->rows[L->row].off + r->rows[L->row].n || L->a < r->rows[L->row].off)
+            die("read link out of range");
+    }
+    for (int i = 0; i < 6; i++) {
+        read_key(a, '\t');
+        read_scroll(a, (int)rnd(40) - 20);
+    }
+    read_toggle(a);
+    nav_free(a);
+    a->nhist = a->hpos = 0;
+    a->doc = NULL;
+}
+
 /* The shapes that make naive parsers quadratic must stay cheap at the size
  * limit. */
 static void check_time(md_line_t *m)
@@ -377,6 +425,11 @@ int main(int argc, char **argv)
     fclose(fopen(tcmd, "w"));
     app_t *ra = calloc(1, sizeof *ra);
     ra->v = malloc(sizeof *ra->v);
+    ra->utf8 = 1;
+    ra->cfg.text_width = 100;
+    ra->cfg.tab_width = 4;
+    ra->solo.fd = -1;
+    ra->comp.dismissed = (size_t)-1;
     if (vault_open(ra->v, troot, 0) != 0)
         die("vault");
     while (vault_step(ra->v, NS_PER_SEC)) {
@@ -390,10 +443,13 @@ int main(int argc, char **argv)
         if (g_iter % 100 == 0) {
             fuzz_doc(&m);
             docs++;
+            fuzz_read(ra, troot);
             fuzz_rename(ra, troot);
             renames++;
         }
     }
+    read_free(ra);
+    views_free(ra);
     vault_close(ra->v);
     free(ra->v);
     free(ra);

@@ -6,6 +6,7 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <sys/stat.h>
 #include <unistd.h>
 
 #include "clip.h"
@@ -45,6 +46,8 @@ const char *cli_usage(void)
            "       Ctrl-A all   Ctrl-C copy   Ctrl-X cut   Ctrl-V paste (internal)\n"
            "       Ctrl-O open note   Ctrl-N new note   Ctrl-] or Alt-Enter follow link\n"
            "       Alt-Left / Alt-Right history   Alt-t files   Alt-b links\n"
+           "       Ctrl-P commands   Ctrl-F find   Alt-f search vault   Alt-o outline\n"
+           "       Alt-g neighbours   Alt-d daily note   Alt-r rename   Alt-e read\n"
            "       Alt-x task   Alt-i italic   Alt-m bold   Tab / Shift-Tab indent\n";
 }
 
@@ -288,4 +291,72 @@ void cli_vault_config(config_t *c, const char *path)
         (void)apply_vault(c, trim(s), trim(eq + 1));
     }
     fclose(f);
+}
+
+static int default_path(char *out, size_t cap)
+{
+    const char *x = getenv("XDG_CONFIG_HOME"), *h = getenv("HOME");
+    if (x && x[0] == '/')
+        snprintf(out, cap, "%.4000s/dcnotes/config", x);
+    else if (h && h[0] == '/')
+        snprintf(out, cap, "%.4000s/.config/dcnotes/config", h);
+    else
+        return -1;
+    return 0;
+}
+
+int cli_config_save(const char *path, const char *key, const char *value, char *err, size_t cap)
+{
+    char def[PATH_MAX], tmp[PATH_MAX + 32];
+    if (!path) {
+        if (default_path(def, sizeof def) != 0) {
+            snprintf(err, cap, "no place for the configuration file");
+            return -1;
+        }
+        for (char *s = strchr(def + 1, '/'); s; s = strchr(s + 1, '/')) {
+            *s = '\0';
+            (void)!mkdir(def, 0777);
+            *s = '/';
+        }
+        path = def;
+    }
+    FILE *in = fopen(path, "r");
+    snprintf(tmp, sizeof tmp, "%s.dcnotes-new", path);
+    FILE *out = fopen(tmp, "w");
+    if (!out) {
+        if (in)
+            fclose(in);
+        snprintf(err, cap, "%.200s: %s", tmp, strerror(errno));
+        return -1;
+    }
+    char line[1024];
+    int done = 0;
+    size_t kl = strlen(key);
+    while (in && fgets(line, sizeof line, in)) {
+        char *s = line;
+        while (*s == ' ' || *s == '\t')
+            s++;
+        char *e = s + (strncmp(s, key, kl) ? 0 : kl);
+        while (e != s && (*e == ' ' || *e == '\t'))
+            e++;
+        if (e != s && *e == '=') {
+            if (!done)
+                fprintf(out, "%s = %s\n", key, value);
+            done = 1;
+        } else {
+            fputs(line, out);
+        }
+    }
+    if (!done)
+        fprintf(out, "%s = %s\n", key, value);
+    if (in)
+        fclose(in);
+    int bad = ferror(out) || fflush(out) != 0 || fsync(fileno(out)) != 0;
+    bad |= fclose(out) != 0;
+    if (bad || rename(tmp, path) != 0) {
+        snprintf(err, cap, "%.200s: %s", path, strerror(errno));
+        unlink(tmp);
+        return -1;
+    }
+    return 0;
 }

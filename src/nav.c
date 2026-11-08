@@ -496,6 +496,20 @@ static void open_target(app_t *a, const char *t, size_t n, const char *sub, int 
     nav_open_rel(a, rel, sub);
 }
 
+void nav_follow_target(app_t *a, int kind, const char *t, size_t n, const char *sub)
+{
+    if (kind == 1) {
+        if (web_scheme(t, n))
+            ask_open(a, t);
+        else
+            set_msg(a, "Linkki ei johda vaulttiin.", 1);
+    } else if (!n) {
+        go_sub(a, sub);
+    } else {
+        open_target(a, t, n, sub, kind == 2);
+    }
+}
+
 void nav_follow(app_t *a)
 {
     ed_t *e = &a->doc->ed;
