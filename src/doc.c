@@ -113,7 +113,7 @@ int doc_open(doc_t *d, const char *path, const char *backup_root, char *err, siz
     memset(d, 0, sizeof *d);
     d->words = -1;
     if ((size_t)snprintf(d->path, sizeof d->path, "%s", path) >= sizeof d->path) {
-        snprintf(err, cap, "polku on liian pitkä");
+        snprintf(err, cap, "the path is too long");
         return -1;
     }
     snprintf(d->backup_root, sizeof d->backup_root, "%s", backup_root);
@@ -124,11 +124,11 @@ int doc_open(doc_t *d, const char *path, const char *backup_root, char *err, siz
     struct stat st;
     if (stat(path, &st) == 0) {
         if (!S_ISREG(st.st_mode)) {
-            snprintf(err, cap, "%.200s ei ole tavallinen tiedosto", path);
+            snprintf(err, cap, "%.200s is not a regular file", path);
             return -1;
         }
         if (read_file(path, &data, &n, &d->disk, &big) != 0) {
-            snprintf(err, cap, "ei voi lukea %.200s: %s", path, strerror(errno));
+            snprintf(err, cap, "cannot read %.200s: %s", path, strerror(errno));
             return -1;
         }
         d->mode = st.st_mode & 07777;
@@ -138,7 +138,7 @@ int doc_open(doc_t *d, const char *path, const char *backup_root, char *err, siz
     }
     if (ed_load(&d->ed, data ? data : "", n) != 0) {
         free(data);
-        snprintf(err, cap, "muisti loppui");
+        snprintf(err, cap, "out of memory");
         return -1;
     }
     free(data);
@@ -181,7 +181,7 @@ static void make_copy_name(doc_t *d)
     const char *sl = strrchr(d->path, '/');
     const char *dot = strrchr(sl ? sl + 1 : d->path, '.');
     int stem = (int)(dot && dot != (sl ? sl + 1 : d->path) ? dot - d->path : (long)strlen(d->path));
-    snprintf(d->copy_path, sizeof d->copy_path, "%.*s (ristiriita %s%s)%s", stem, d->path, stamp, extra,
+    snprintf(d->copy_path, sizeof d->copy_path, "%.*s (conflict %s%s)%s", stem, d->path, stamp, extra,
              d->path[stem] ? d->path + stem : "");
 }
 
@@ -205,7 +205,7 @@ static void start(doc_t *d, int kind, uint64_t now)
     if (save_start(&d->job, &d->ed.b, p, &ex, flags, d->backup_root, d->mode) != 0) {
         d->save_err = errno;
         d->retry_at = now + RETRY_NS;
-        note(d, 1, "tallennus ei käynnisty: %s", strerror(errno));
+        note(d, 1, "cannot start saving: %s", strerror(errno));
         return;
     }
     d->job_on = 1;
@@ -228,12 +228,12 @@ static void finish(doc_t *d, const save_res_t *r, uint64_t now)
             d->backed_up = 1;
         if (r->backup_err && !d->backup_warned) {
             d->backup_warned = 1;
-            note(d, 1, "varmuuskopio epäonnistui: %s", strerror(r->backup_err));
+            note(d, 1, "backup failed: %s", strerror(r->backup_err));
         }
         if (d->job_kind == JOB_COPY) {
             memcpy(d->path, d->copy_path, sizeof d->path);
             d->copy_n = 0;
-            note(d, 0, "jatkat kopiossa %.200s", d->path);
+            note(d, 0, "now editing the copy %.200s", d->path);
         }
         d->dirty_since = doc_dirty(d) ? (d->job_t0 ? d->job_t0 : 1) : 0;
         break;
@@ -252,9 +252,9 @@ static void finish(doc_t *d, const save_res_t *r, uint64_t now)
         d->save_err = r->status == SAVE_CRASHED ? -1 : (r->err ? r->err : EIO);
         d->retry_at = now + RETRY_NS;
         if (r->status == SAVE_CRASHED)
-            note(d, 1, "tallennus kaatui, yritetään uudelleen%s", "");
+            note(d, 1, "saving crashed, retrying%s", "");
         else
-            note(d, 1, "tallennus epäonnistui: %s", strerror(d->save_err));
+            note(d, 1, "saving failed: %s", strerror(d->save_err));
         break;
     }
     if (!d->job_on && d->check_pending) {
@@ -315,7 +315,7 @@ static void replace_text(doc_t *d, const char *p, size_t n, const fid_t *f)
     ed_t *e = &d->ed;
     size_t l = buf_line_of(&e->b, e->cur), rel = e->cur - buf_line_start(&e->b, l);
     if (buf_edit(&e->b, 0, buf_len(&e->b), p, n, e->cur, 0, 0) != 0) {
-        note(d, 1, "muisti loppui%s", "");
+        note(d, 1, "out of memory%s", "");
         return;
     }
     if (l >= e->b.nl)
@@ -358,13 +358,13 @@ void doc_reload(doc_t *d, uint64_t now)
     int big;
     fid_t f;
     if (read_file(d->path, &p, &n, &f, &big) != 0) {
-        note(d, 1, "lataus epäonnistui: %s", strerror(errno));
+        note(d, 1, "reloading failed: %s", strerror(errno));
         return;
     }
     replace_text(d, p, n, &f);
     free(p);
     if (!d->note_alert || !d->note[0])
-        note(d, 0, "ladattu levyltä%s", "");
+        note(d, 0, "reloaded from disk%s", "");
 }
 
 void doc_check(doc_t *d, uint64_t now)
@@ -379,7 +379,7 @@ void doc_check(doc_t *d, uint64_t now)
     if (!f.exists) {
         if (d->disk.exists && d->conflict != CONFLICT_GONE) {
             d->conflict = CONFLICT_GONE;
-            note(d, 1, "tiedosto on poistettu levyltä%s", "");
+            note(d, 1, "the file was deleted on disk%s", "");
         }
         return;
     }

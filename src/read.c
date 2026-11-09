@@ -779,7 +779,7 @@ void read_follow(app_t *a)
 {
     read_t *r = &a->read;
     if (r->sel < 0 || (size_t)r->sel >= r->nlinks) {
-        set_msg(a, "Valitse linkki Tab-näppäimellä.", 0);
+        set_msg(a, "Select a link with Tab.", 0);
         return;
     }
     const rlink_t L = r->links[r->sel];

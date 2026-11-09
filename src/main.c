@@ -32,7 +32,7 @@
 #define IDX_NS    (300 * NS_PER_MS)
 #define RESCAN_NS (30 * NS_PER_SEC)
 #define PASTE_MAX (64u << 20)
-#define DEFAULT_NOTE "Uusi muistiinpano.md"
+#define DEFAULT_NOTE "Untitled.md"
 
 static app_t A;
 static int g_quit, g_killed, g_paste, g_paste_cr, g_quit_armed;
@@ -66,7 +66,7 @@ static void copy_selection(void)
     g_clip_n = n;
     char msg[256];
     text_t t = {p, n};
-    int r = clip_copy(&A.clip, gen_text, &t, "valinta", msg, sizeof msg);
+    int r = clip_copy(&A.clip, gen_text, &t, "selection", msg, sizeof msg);
     set_msg(&A, msg, r != 0);
 }
 
@@ -212,7 +212,7 @@ static void do_quit(void)
         return;
     }
     g_quit_armed = 1;
-    set_msg(&A, "Muutoksia ei voitu tallentaa. Ctrl-Q uudelleen hylkää ne.", 1);
+    set_msg(&A, "Changes could not be saved. Ctrl-Q again discards them.", 1);
 }
 
 static void conflict_key(const kev_t *k)
@@ -288,7 +288,7 @@ static void edit_key(const kev_t *k)
         case 'm': ed_format(e, "**"); break;
         case 'p':
             e->preview = !e->preview;
-            set_msg(&A, e->preview ? "esikatselu" : "lähdeteksti", 0);
+            set_msg(&A, e->preview ? "preview" : "source", 0);
             break;
         default: break;
         }
@@ -360,7 +360,7 @@ static void start_rename(void)
 {
     const char *rel = nav_rel(&A, A.doc);
     if (!rel) {
-        set_msg(&A, "Tämä toimii vain vaultissa.", 1);
+        set_msg(&A, "This needs a vault.", 1);
         return;
     }
     nav_sw_open(&A, SW_RENAME);
@@ -415,7 +415,7 @@ static void handle_key(const kev_t *k)
         return;
     }
     if (A.confirm[0]) {
-        if (k->key == 'y' || k->key == 'Y' || k->key == 'k' || k->key == KEY_ENTER)
+        if (k->key == 'y' || k->key == 'Y' || k->key == KEY_ENTER)
             nav_confirm_yes(&A);
         A.confirm[0] = '\0';
         return;
@@ -543,11 +543,11 @@ static void take_notes(void)
         d->note[0] = '\0';
     }
     if (e->denied) {
-        set_msg(&A, d->too_big ? "vain luku: tiedosto on liian suuri muokattavaksi" : "vain luku", 1);
+        set_msg(&A, d->too_big ? "read-only: the file is too large to edit" : "read-only", 1);
         e->denied = 0;
     }
     if (e->oom) {
-        set_msg(&A, "muisti loppui: muutos jäi tekemättä", 1);
+        set_msg(&A, "out of memory: the change was not made", 1);
         e->oom = 0;
     }
 }
@@ -765,7 +765,7 @@ static int run(void)
         if (A.v && A.v->w.limited) {
             if (!limited_said) {
                 limited_said = 1;
-                set_msg(&A, "inotify-raja täynnä: muutokset haetaan 30 s välein", 1);
+                set_msg(&A, "inotify limit reached: looking for changes every 30 s", 1);
                 A.rescan_at = now + RESCAN_NS;
                 dirty = 1;
             }

@@ -240,13 +240,13 @@ static void build_title(app_t *a)
     const char *rel = nav_rel(a, d);
     snprintf(left, sizeof left, "%s%.*s", doc_dirty(d) ? (a->utf8 ? "\xe2\x97\x8f " : "* ") : "", PATH_MAX, rel ? rel : d->path);
     if (a->read.guide)
-        snprintf(left, sizeof left, "Ohje");
+        snprintf(left, sizeof left, "Help");
     if (a->lw && a->tw) {
         /* the name of the list above the list; the note above the note */
         char pane[64], tmp[PATH_MAX + 256];
         const char *mark = a->pn.focus == FOCUS_LEFT ? (a->utf8 ? "\xe2\x96\xb8 " : "> ") : (a->utf8 ? "\xe2\x97\x86 " : "* ");
         const char *bar = a->utf8 ? "\xe2\x94\x82" : "|";
-        int k = snprintf(pane, sizeof pane, "%sMuistiinpanot", mark);
+        int k = snprintf(pane, sizeof pane, "%sNotes", mark);
         int cells = cells_of(pane);
         (void)k;
         for (int i = cells; i < a->lw - 2 && k + 1 < (int)sizeof pane; i++)
@@ -260,17 +260,17 @@ static void build_title(app_t *a)
         snprintf(left, sizeof left, "%.*s", (int)sizeof left - 1, tmp);
     }
     if (a->v && a->v->scanning)
-        snprintf(right, sizeof right, "indeksoidaan %u", a->v->ix.live);
+        snprintf(right, sizeof right, "indexing %u", a->v->ix.live);
     else if (d->ed.readonly)
-        snprintf(right, sizeof right, "vain luku");
+        snprintf(right, sizeof right, "read-only");
     else if (a->rw && a->tw) {
         const char *mark = a->pn.focus == FOCUS_RIGHT ? (a->utf8 ? "\xe2\x96\xb8 " : "> ") : "";
-        int k = snprintf(right, sizeof right, "%s %sLinkit", a->utf8 ? "\xe2\x94\x82" : "|", mark);
+        int k = snprintf(right, sizeof right, "%s %sLinks", a->utf8 ? "\xe2\x94\x82" : "|", mark);
         for (int i = cells_of(right); i < a->rw - 1 && k + 1 < (int)sizeof right; i++)
             right[k++] = ' ';
         right[k] = '\0';
     } else if (!a->read.guide)
-        snprintf(right, sizeof right, "Alt-h ohje");
+        snprintf(right, sizeof right, "Alt-h help");
     left_right(a, C_TITLE, left, right);
 }
 
@@ -281,18 +281,18 @@ static void build_status(app_t *a, size_t line, int col)
     int slot = C_DIM;
     long words = doc_words(d);
     if (words >= 0)
-        snprintf(right, sizeof right, "rivi %zu:%d %s %ld sanaa", line + 1, col + 1, a->utf8 ? "\xe2\x94\x82" : "|", words);
+        snprintf(right, sizeof right, "line %zu:%d %s %ld words", line + 1, col + 1, a->utf8 ? "\xe2\x94\x82" : "|", words);
     else
-        snprintf(right, sizeof right, "rivi %zu:%d", line + 1, col + 1);
+        snprintf(right, sizeof right, "line %zu:%d", line + 1, col + 1);
 
     if (a->find.on) {
-        snprintf(left, sizeof left, "Hae: %.*s", (int)a->find.qn, a->find.q);
+        snprintf(left, sizeof left, "Find: %.*s", (int)a->find.qn, a->find.q);
         if (a->find.qn)
             snprintf(right, sizeof right, "%zu / %zu", a->find.nm ? a->find.idx + 1 : 0, a->find.nm);
         slot = a->find.qn && !a->find.nm ? C_ALERT : C_TITLE;
     } else if (a->confirm[0]) {
         if (a->confirm_kind == ASK_OPEN)
-            snprintf(left, sizeof left, "Avaa ulkoisesti: %.*s ? y/n", PATH_MAX, a->confirm);
+            snprintf(left, sizeof left, "Open externally: %.*s ? y/n", PATH_MAX, a->confirm);
         else
             snprintf(left, sizeof left, "%s", a->confirm);
         slot = C_ALERT;
@@ -300,36 +300,36 @@ static void build_status(app_t *a, size_t line, int col)
         snprintf(left, sizeof left, "%s", a->msg);
         slot = C_ALERT;
     } else if (d->conflict == CONFLICT_CHANGED && !a->conflict_hidden) {
-        snprintf(left, sizeof left, "Tiedosto muuttui levyllä: r lataa levyltä, k pidä omani, c kopioksi, d erot, Esc myöhemmin");
+        snprintf(left, sizeof left, "File changed on disk: r reload, k keep mine, c save a copy, d diff, Esc later");
         slot = C_ALERT;
     } else if (d->conflict == CONFLICT_GONE && !a->conflict_hidden) {
-        snprintf(left, sizeof left, "Tiedosto poistettiin levyltä: s luo uudelleen, Esc myöhemmin");
+        snprintf(left, sizeof left, "File deleted on disk: s recreate, Esc later");
         slot = C_ALERT;
     } else if (a->msg[0]) {
         snprintf(left, sizeof left, "%s", a->msg);
         slot = C_GOOD;
     } else if (d->conflict) {
-        snprintf(left, sizeof left, "ristiriita: ei tallenneta, Ctrl-S näyttää valinnat");
+        snprintf(left, sizeof left, "conflict: not saving, Ctrl-S shows the choices");
         slot = C_ALERT;
     } else if (d->save_err) {
-        snprintf(left, sizeof left, "tallennus epäonnistui, yritetään uudelleen");
+        snprintf(left, sizeof left, "saving failed, retrying");
         slot = C_ALERT;
     } else if (d->job_on) {
-        snprintf(left, sizeof left, "tallennetaan");
+        snprintf(left, sizeof left, "saving");
     } else if (a->read.guide) {
-        snprintf(left, sizeof left, "ohje: nuolet vierittävät, Esc sulkee");
+        snprintf(left, sizeof left, "help: arrows scroll, Esc closes");
         if (a->read.nrows)
             snprintf(right, sizeof right, "%zu %%", a->read.top + (size_t)app_text_rows(a) >= a->read.nrows ? 100 : (a->read.top + (size_t)app_text_rows(a)) * 100 / a->read.nrows);
     } else if (a->read.on) {
-        snprintf(left, sizeof left, "lukutila: Tab valitsee linkin, Enter seuraa, Alt-e muokkaa");
+        snprintf(left, sizeof left, "reading: Tab selects a link, Enter follows, Alt-e edits");
         if (a->read.nrows)
             snprintf(right, sizeof right, "%zu %%", a->read.top + (size_t)app_text_rows(a) >= a->read.nrows ? 100 : (a->read.top + (size_t)app_text_rows(a)) * 100 / a->read.nrows);
     } else if (doc_dirty(d)) {
-        snprintf(left, sizeof left, "tallentamatta");
+        snprintf(left, sizeof left, "unsaved");
     } else if (!d->disk.exists) {
-        snprintf(left, sizeof left, "uusi muistiinpano");
+        snprintf(left, sizeof left, "new note");
     } else {
-        snprintf(left, sizeof left, "tallennettu");
+        snprintf(left, sizeof left, "saved");
     }
     left_right(a, slot, left, right);
 }
@@ -455,26 +455,26 @@ static void build_item_row(app_t *a, const sw_item_t *it, int hl)
 
 static const char *sw_label(int mode)
 {
-    return mode == SW_NEW ? " Uusi muistiinpano: " : mode == SW_RENAME ? " Nimeä: " : " Avaa: ";
+    return mode == SW_NEW ? " New note: " : mode == SW_RENAME ? " Rename: " : " Open: ";
 }
 
 static const char *lv_title(int mode)
 {
     switch (mode) {
-    case LV_SEARCH: return " Hae vaultista: ";
-    case LV_TAGS: return " Tagit: ";
-    case LV_ORPHANS: return " Orvot: ";
-    case LV_BROKEN: return " Rikkin\xc3\xa4iset linkit: ";
-    case LV_TASKS: return " Teht\xc3\xa4v\xc3\xa4t ";
+    case LV_SEARCH: return " Search vault: ";
+    case LV_TAGS: return " Tags: ";
+    case LV_ORPHANS: return " Orphans: ";
+    case LV_BROKEN: return " Broken links: ";
+    case LV_TASKS: return " Tasks ";
     case LV_OUTLINE: return " Outline: ";
-    case LV_NEIGHBOURS: return " Naapurusto: ";
-    case LV_PALETTE: return " Komento: ";
-    case LV_MENTIONS: return " Linkitt\xc3\xa4m\xc3\xa4tt\xc3\xb6m\xc3\xa4t maininnat ";
-    case LV_TEMPLATES: return " Malli: ";
-    case LV_DIFF: return " Erot ";
-    case LV_UNSAVED: return " Tallentamattomat ";
-    case LV_REPORT: return " Nimeäminen ";
-    case LV_THEMES: return " Teema: ";
+    case LV_NEIGHBOURS: return " Neighbours: ";
+    case LV_PALETTE: return " Command: ";
+    case LV_MENTIONS: return " Unlinked mentions ";
+    case LV_TEMPLATES: return " Template: ";
+    case LV_DIFF: return " Differences ";
+    case LV_UNSAVED: return " Unsaved ";
+    case LV_REPORT: return " Rename ";
+    case LV_THEMES: return " Theme: ";
     default: return " ";
     }
 }
@@ -486,7 +486,7 @@ static void build_list_row(app_t *a, int k)
         const char *title = lv_title(l->mode);
         char right[48] = "";
         if (l->running)
-            snprintf(right, sizeof right, "haetaan… %zu", l->nvis);
+            snprintf(right, sizeof right, "searching… %zu", l->nvis);
         else if (l->nvis || l->qn)
             snprintf(right, sizeof right, "%zu", l->nvis);
         int rw = cells_of(right), tw = cells_of(title);
@@ -731,7 +731,7 @@ void render_frame(app_t *a)
         cy = app_text_top(a);
         want_cursor = 1;
     } else if (a->find.on) {
-        char head[8] = " Hae: ";
+        char head[8] = " Find: ";
         L.len = 0;
         cx = cells_of(head) + put_safe_n(a, a->find.q, a->find.qn, a->cols - 8);
         cy = a->rows - 1;

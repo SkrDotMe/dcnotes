@@ -257,7 +257,7 @@ int clip_copy(const clipcfg_t *c, clip_gen_fn gen, void *ctx, const char *what, 
 {
     sink_t count = {NULL, 0, NULL};
     if (gen(ctx, &count) != 0) {
-        snprintf(msg, cap, "%s ei ole valmis", what);
+        snprintf(msg, cap, "%s is not ready", what);
         return -1;
     }
     char sz[32], err[256];
@@ -273,7 +273,7 @@ int clip_copy(const clipcfg_t *c, clip_gen_fn gen, void *ctx, const char *what, 
             snprintf(msg, cap, "%s is larger than clip-max %s, and %s", sz, mx, err);
             return -1;
         }
-        snprintf(msg, cap, "%s %s ylittää rajan %s: kirjoitettu tiedostoon %s", what, sz, mx,
+        snprintf(msg, cap, "%s %s is over the limit %s: written to %s", what, sz, mx,
                  clip_file_path());
         return 0;
     }
@@ -283,24 +283,24 @@ int clip_copy(const clipcfg_t *c, clip_gen_fn gen, void *ctx, const char *what, 
             snprintf(msg, cap, "%s", err);
             return -1;
         }
-        snprintf(msg, cap, "kopioitu %s, %s (copy-command)", what, sz);
+        snprintf(msg, cap, "copied %s, %s (copy-command)", what, sz);
         return 0;
     case CLIP_FILE:
         if (to_file(gen, ctx, err, sizeof err) != 0) {
             snprintf(msg, cap, "%s", err);
             return -1;
         }
-        snprintf(msg, cap, "%s, %s, kirjoitettu tiedostoon %s", what, sz, clip_file_path());
+        snprintf(msg, cap, "%s, %s, written to %s", what, sz, clip_file_path());
         return 0;
     case CLIP_TMUX:
         if (c->mode == CLIP_AUTO) /* tmux with set-clipboard on */
             osc_send(CLIP_OSC52, gen, ctx);
         osc_send(CLIP_TMUX, gen, ctx);
-        snprintf(msg, cap, "kopioitu %s, %s (OSC 52, tmux)", what, sz);
+        snprintf(msg, cap, "copied %s, %s (OSC 52, tmux)", what, sz);
         return 0;
     default:
         osc_send(mode, gen, ctx);
-        snprintf(msg, cap, "kopioitu %s, %s (OSC 52%s)", what, sz, mode == CLIP_SCREEN ? ", screen" : "");
+        snprintf(msg, cap, "copied %s, %s (OSC 52%s)", what, sz, mode == CLIP_SCREEN ? ", screen" : "");
         return 0;
     }
 }

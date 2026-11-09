@@ -391,15 +391,15 @@ int ops_rename(app_t *a, const char *old_rel, const char *new_rel, sbuf_t *faile
     snprintf(to, sizeof to, "%s", new_rel);
     uint32_t old = idx_find(ix, from);
     if (old == IDX_NONE) {
-        snprintf(err, cap, "muistiinpanoa ei ole indeksissä");
+        snprintf(err, cap, "the note is not in the index");
         return -1;
     }
     if (faccessat(a->v->rootfd, to, F_OK, AT_SYMLINK_NOFOLLOW) == 0) {
-        snprintf(err, cap, "sen niminen tiedosto on jo olemassa");
+        snprintf(err, cap, "a file with that name already exists");
         return -1;
     }
     if (nav_flush_all(a, now, 0) != 0) {
-        snprintf(err, cap, "avoimia muistiinpanoja ei voitu tallentaa");
+        snprintf(err, cap, "open notes could not be saved");
         return -1;
     }
     size_t ofl = folder_len(from), nfl = folder_len(to);
@@ -408,7 +408,7 @@ int ops_rename(app_t *a, const char *old_rel, const char *new_rel, sbuf_t *faile
     sources_t ss = {0};
     if (collect(a, old, moved, &ss) != 0) {
         free_sources(&ss);
-        snprintf(err, cap, "linkkien lukeminen epäonnistui");
+        snprintf(err, cap, "reading the links failed");
         return -1;
     }
     /* From here on the index says the note already has its new name, which
@@ -425,7 +425,7 @@ int ops_rename(app_t *a, const char *old_rel, const char *new_rel, sbuf_t *faile
         free(names);
         free_sources(&ss);
         vault_rescan(a->v);
-        snprintf(err, cap, "muisti loppui");
+        snprintf(err, cap, "out of memory");
         return -1;
     }
     for (size_t i = 0; i < ss.n; i++) {
@@ -446,7 +446,7 @@ int ops_rename(app_t *a, const char *old_rel, const char *new_rel, sbuf_t *faile
 
     make_parents(a->v->rootfd, to);
     if (move_file(a->v->rootfd, from, to) != 0) {
-        snprintf(err, cap, "nimeäminen epäonnistui: %s", strerror(errno));
+        snprintf(err, cap, "renaming failed: %s", strerror(errno));
         vault_rescan(a->v);
         return -1;
     }
@@ -498,6 +498,6 @@ int ops_delete(app_t *a, const char *rel, char *err, size_t cap)
         if (errno != EEXIST)
             break;
     }
-    snprintf(err, cap, "siirto roskakoriin epäonnistui: %s", strerror(errno));
+    snprintf(err, cap, "moving to the trash failed: %s", strerror(errno));
     return -1;
 }

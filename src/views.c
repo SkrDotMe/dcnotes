@@ -441,7 +441,7 @@ void views_report(app_t *a, const char *lines, size_t n)
     lv_t *l = &a->lv;
     views_open(a, LV_REPORT);
     a->msg[0] = '\0';
-    static const char HEAD[] = "Nämä tiedostot jäivät päivittämättä:";
+    static const char HEAD[] = "These files were not updated:";
     item(l, HEAD, sizeof HEAD - 1, 0, P_HEAD);
     for (size_t i = 0; i < n;) {
         const char *q = memchr(lines + i, '\n', n - i);
@@ -481,7 +481,7 @@ static void build_diff(app_t *a)
     static const struct {
         const char *title;
         int         kind;
-    } SIDE[2] = {{"Levyllä:", P_DIFF_DISK}, {"Omani:", P_DIFF_MINE}};
+    } SIDE[2] = {{"On disk:", P_DIFF_DISK}, {"Mine:", P_DIFF_MINE}};
     for (int k = 0; k < 2; k++) {
         const char *t = k ? mine : disk;
         size_t end = (k ? mn : dn) - e, shown = 0;
@@ -515,11 +515,11 @@ static void set_theme(app_t *a, int t)
     a->theme = t;
     render_invalidate(1);
     if (a->cfg.no_config)
-        snprintf(msg, sizeof msg, "teema %s (ei tallennettu: --no-config)", theme_name(t));
+        snprintf(msg, sizeof msg, "theme %s (not saved: --no-config)", theme_name(t));
     else if (cli_config_save(a->cfg.config, "theme", theme_name(t), err, sizeof err) == 0)
-        snprintf(msg, sizeof msg, "teema %s tallennettu", theme_name(t));
+        snprintf(msg, sizeof msg, "theme %s saved", theme_name(t));
     else
-        snprintf(msg, sizeof msg, "teema %s (ei tallennettu: %.120s)", theme_name(t), err);
+        snprintf(msg, sizeof msg, "theme %s (not saved: %.120s)", theme_name(t), err);
     set_msg(a, msg, 0);
 }
 
@@ -780,30 +780,30 @@ static const struct {
     int         id;
     const char *name;
 } COMMANDS[] = {
-    {CMD_HELP, "Ohje  (Alt-h)"},
-    {CMD_OPEN, "Avaa muistiinpano  (Ctrl-O)"},
-    {CMD_NEW, "Uusi muistiinpano  (Ctrl-N)"},
-    {CMD_DAILY, "Päivän muistiinpano  (Alt-d)"},
-    {CMD_FIND, "Hae muistiinpanosta  (Ctrl-F)"},
-    {CMD_SEARCH, "Hae vaultista  (Alt-f)"},
+    {CMD_HELP, "Help  (Alt-h)"},
+    {CMD_OPEN, "Open note  (Ctrl-O)"},
+    {CMD_NEW, "New note  (Ctrl-N)"},
+    {CMD_DAILY, "Daily note  (Alt-d)"},
+    {CMD_FIND, "Find in note  (Ctrl-F)"},
+    {CMD_SEARCH, "Search vault  (Alt-f)"},
     {CMD_OUTLINE, "Outline  (Alt-o)"},
-    {CMD_NEAR, "Naapurusto  (Alt-g)"},
-    {CMD_FILES, "Tiedostopuu  (Alt-t)"},
-    {CMD_LINKS, "Linkit  (Alt-b)"},
-    {CMD_TAGS, "Tagit"},
-    {CMD_TASKS, "Tehtävät"},
-    {CMD_ORPHANS, "Orvot muistiinpanot"},
-    {CMD_BROKEN, "Rikkinäiset linkit"},
-    {CMD_MENTIONS, "Linkittämättömät maininnat"},
-    {CMD_TEMPLATE, "Lisää malli"},
-    {CMD_RENAME, "Nimeä muistiinpano  (Alt-r)"},
-    {CMD_DELETE, "Siirrä roskakoriin"},
-    {CMD_UNSAVED, "Tallentamattomat muistiinpanot"},
-    {CMD_READ, "Lukutila  (Alt-e)"},
-    {CMD_THEME, "Vaihda teema"},
-    {CMD_PREVIEW, "Esikatselu / lähdeteksti  (Alt-p)"},
-    {CMD_SAVE, "Tallenna  (Ctrl-S)"},
-    {CMD_QUIT, "Lopeta  (Ctrl-Q)"},
+    {CMD_NEAR, "Neighbours  (Alt-g)"},
+    {CMD_FILES, "Note list  (Alt-t)"},
+    {CMD_LINKS, "Links  (Alt-b)"},
+    {CMD_TAGS, "Tags"},
+    {CMD_TASKS, "Tasks"},
+    {CMD_ORPHANS, "Orphan notes"},
+    {CMD_BROKEN, "Broken links"},
+    {CMD_MENTIONS, "Unlinked mentions"},
+    {CMD_TEMPLATE, "Insert template"},
+    {CMD_RENAME, "Rename note  (Alt-r)"},
+    {CMD_DELETE, "Move to trash"},
+    {CMD_UNSAVED, "Unsaved notes"},
+    {CMD_READ, "Reading mode  (Alt-e)"},
+    {CMD_THEME, "Change theme"},
+    {CMD_PREVIEW, "Preview / source  (Alt-p)"},
+    {CMD_SAVE, "Save  (Ctrl-S)"},
+    {CMD_QUIT, "Quit  (Ctrl-Q)"},
 };
 
 static void build_palette(app_t *a)
@@ -861,7 +861,7 @@ void views_open(app_t *a, int mode)
 {
     lv_t *l = &a->lv;
     if (!a->v && mode != LV_OUTLINE && mode != LV_PALETTE && mode != LV_DIFF && mode != LV_UNSAVED && mode != LV_THEMES) {
-        set_msg(a, "Tämä toimii vain vaultissa.", 1);
+        set_msg(a, "This needs a vault.", 1);
         return;
     }
     l->mode = mode;
@@ -892,7 +892,7 @@ void views_open(app_t *a, int mode)
     default: break;
     }
     if (l->all.n == 0 && !l->running && mode != LV_SEARCH && mode != LV_PALETTE && mode != LV_REPORT)
-        set_msg(a, "Ei mitään näytettävää.", 0);
+        set_msg(a, "Nothing to show.", 0);
 }
 
 void views_close(app_t *a)
@@ -925,7 +925,7 @@ static void run_command(app_t *a, int id)
     case CMD_LINKS: panels_toggle(a, 0); break;
     case CMD_PREVIEW:
         a->doc->ed.preview = !a->doc->ed.preview;
-        set_msg(a, a->doc->ed.preview ? "esikatselu" : "lähdeteksti", 0);
+        set_msg(a, a->doc->ed.preview ? "preview" : "source", 0);
         break;
     case CMD_SAVE: doc_save_soon(a->doc); break;
     case CMD_QUIT: a->want_quit = 1; break;
@@ -1028,7 +1028,7 @@ static void title_of(const app_t *a, char *out, size_t cap)
 static void insert_template(app_t *a, const char *rel)
 {
     if (vault_read(a->v, rel) != 0) {
-        set_msg(a, "Mallia ei voi lukea.", 1);
+        set_msg(a, "Cannot read the template.", 1);
         return;
     }
     char title[NAME_MAX + 1];
@@ -1059,12 +1059,12 @@ int views_daily_rel(const app_t *a, char *rel, size_t cap)
 void views_daily(app_t *a)
 {
     if (!a->v) {
-        set_msg(a, "Tämä toimii vain vaultissa.", 1);
+        set_msg(a, "This needs a vault.", 1);
         return;
     }
     char rel[1024];
     if (views_daily_rel(a, rel, sizeof rel) != 0) {
-        set_msg(a, "Kelvoton daily-format.", 1);
+        set_msg(a, "Invalid daily-format.", 1);
         return;
     }
     if (nav_create(a, rel, strlen(rel), NULL) != 0)

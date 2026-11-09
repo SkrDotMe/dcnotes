@@ -165,7 +165,7 @@ int nav_open_path(app_t *a, const char *path, size_t cursor, int push)
             return 0;
         }
         if (doc_flush(a->doc, now, 0) != 0)
-            set_msg(a, "Edellistä muistiinpanoa ei voitu tallentaa; teksti on tallessa puskurissa.", 1);
+            set_msg(a, "The previous note could not be saved; its text is kept in its buffer.", 1);
         if (a->nhist)
             a->hist[a->hpos].cur = a->doc->ed.cur;
     }
@@ -177,7 +177,7 @@ int nav_open_path(app_t *a, const char *path, size_t cursor, int push)
         if (a->ndocs == MAX_DOCS)
             evict_one(a);
         if (a->ndocs == MAX_DOCS) {
-            set_msg(a, "Liian monta muokattua muistiinpanoa auki.", 1);
+            set_msg(a, "Too many edited notes are open.", 1);
             return -1;
         }
         doc_t *d = malloc(sizeof *d);
@@ -238,7 +238,7 @@ static void go_sub(app_t *a, const char *sub)
             }
         }
     }
-    set_msg(a, "Kohtaa ei löytynyt muistiinpanosta.", 1);
+    set_msg(a, "That place was not found in the note.", 1);
 }
 
 int nav_open_rel(app_t *a, const char *rel, const char *sub)
@@ -249,7 +249,7 @@ int nav_open_rel(app_t *a, const char *rel, const char *sub)
     /* the index only holds paths the walk found, but the disk may have moved on */
     int fd = vault_openat(a->v->rootfd, rel, O_RDONLY | O_NONBLOCK);
     if (fd < 0 && errno != ENOENT) {
-        set_msg(a, "Tiedostoa ei voi avata: se on linkki tai vaultin ulkopuolella.", 1);
+        set_msg(a, "Cannot open the file: it is a link or outside the vault.", 1);
         return -1;
     }
     if (fd >= 0)
@@ -300,12 +300,12 @@ void nav_make_parents(int rootfd, const char *rel)
 int nav_create(app_t *a, const char *name, size_t n, const char *sub)
 {
     if (!a->v) {
-        set_msg(a, "Tämä toimii vain vaultissa.", 1);
+        set_msg(a, "This needs a vault.", 1);
         return -1;
     }
     char rel[PATH_MAX];
     if (nav_safe_rel(name, n, rel, sizeof rel) != 0) {
-        set_msg(a, "Kelvoton nimi muistiinpanolle.", 1);
+        set_msg(a, "Invalid name for a note.", 1);
         return -1;
     }
     nav_make_parents(a->v->rootfd, rel);
@@ -359,7 +359,7 @@ static void do_rename(app_t *a)
     } else if (failed.len) {
         views_report(a, failed.p, failed.len);
     } else {
-        set_msg(a, "nimetty", 0);
+        set_msg(a, "renamed", 0);
     }
     sb_free(&failed);
     nav_save_last(a);
@@ -376,7 +376,7 @@ static void do_delete(app_t *a)
     snprintf(name, sizeof name, "%s", rel);
     doc_t *d = a->doc;
     if (d->job_on || (doc_dirty(d) && doc_flush(d, mono_ns(), 0) != 0)) {
-        set_msg(a, "Muistiinpanoa ei voitu tallentaa, joten sitä ei siirretty roskakoriin.", 1);
+        set_msg(a, "The note could not be saved, so it was not moved to the trash.", 1);
         return;
     }
     if (ops_delete(a, name, err, sizeof err) != 0) {
@@ -393,9 +393,9 @@ static void do_delete(app_t *a)
     if (a->ndocs)
         snprintf(next, sizeof next, "%s", a->docs[0]->path);
     else
-        snprintf(next, sizeof next, "%.4000s/Uusi muistiinpano.md", a->v->root);
+        snprintf(next, sizeof next, "%.4000s/Untitled.md", a->v->root);
     nav_open_path(a, next, KEEP, 1);
-    set_msg(a, "siirretty roskakoriin", 0);
+    set_msg(a, "moved to the trash", 0);
 }
 
 void nav_ask_rename(app_t *a, const char *name, size_t n)
@@ -404,33 +404,33 @@ void nav_ask_rename(app_t *a, const char *name, size_t n)
     char nw[PATH_MAX];
     ops_plan_t pl;
     if (!rel || ops_new_path(a, rel, name, n, nw, sizeof nw) != 0) {
-        set_msg(a, "Kelvoton nimi muistiinpanolle.", 1);
+        set_msg(a, "Invalid name for a note.", 1);
         return;
     }
     if (!strcmp(nw, rel))
         return;
     if (ops_plan(a, rel, &pl) != 0) {
-        set_msg(a, "Tallenna muistiinpano ennen nimeämistä.", 1);
+        set_msg(a, "Save the note before renaming it.", 1);
         return;
     }
     snprintf(a->confirm_arg, sizeof a->confirm_arg, "%s", nw);
     a->confirm_kind = ASK_RENAME;
-    snprintf(a->confirm, sizeof a->confirm, "Nimeä, ja päivitä %d linkkiä %d tiedostossa? y/n", pl.links, pl.sources);
+    snprintf(a->confirm, sizeof a->confirm, "Rename and update %d link(s) in %d file(s)? y/n", pl.links, pl.sources);
 }
 
 void nav_ask_delete(app_t *a)
 {
     const char *rel = nav_rel(a, a->doc);
     if (!rel) {
-        set_msg(a, "Tämä toimii vain vaultissa.", 1);
+        set_msg(a, "This needs a vault.", 1);
         return;
     }
     if (!a->doc->disk.exists) {
-        set_msg(a, "Muistiinpanoa ei ole vielä levyllä.", 1);
+        set_msg(a, "The note is not on disk yet.", 1);
         return;
     }
     a->confirm_kind = ASK_DELETE;
-    snprintf(a->confirm, sizeof a->confirm, "Siirrä roskakoriin: %.3000s ? y/n", rel);
+    snprintf(a->confirm, sizeof a->confirm, "Move to trash: %.3000s ? y/n", rel);
 }
 
 void nav_confirm_yes(app_t *a)
@@ -483,14 +483,14 @@ static uint32_t current_note(app_t *a)
 static void open_target(app_t *a, const char *t, size_t n, const char *sub, int embed)
 {
     if (!a->v) {
-        set_msg(a, "Linkit toimivat vain vaultissa.", 1);
+        set_msg(a, "Links need a vault.", 1);
         return;
     }
     index_t *ix = &a->v->ix;
     uint32_t id = idx_resolve_text(ix, t, n, current_note(a));
     if (id == IDX_NONE) {
         if (embed) {
-            set_msg(a, "Tiedostoa ei löydy vaultista.", 1);
+            set_msg(a, "The file is not in the vault.", 1);
             return;
         }
         nav_create(a, t, n, sub);
@@ -514,7 +514,7 @@ void nav_follow_target(app_t *a, int kind, const char *t, size_t n, const char *
         if (web_scheme(t, n))
             ask_open(a, t);
         else
-            set_msg(a, "Linkki ei johda vaulttiin.", 1);
+            set_msg(a, "The link does not lead into the vault.", 1);
     } else if (!n) {
         go_sub(a, sub);
     } else {
@@ -537,7 +537,7 @@ void nav_follow(app_t *a)
             hit = v;
     }
     if (!hit) {
-        set_msg(a, "Kursori ei ole linkin kohdalla.", 0);
+        set_msg(a, "The cursor is not on a link.", 0);
         return;
     }
     char t[4096], sub[512] = "";
@@ -573,7 +573,7 @@ void nav_follow(app_t *a)
         const char *src = nav_rel(a, a->doc);
         int tl = idx_link_target(src ? src : "", t, hit->target_len, tb, sizeof tb);
         if (tl <= 0) {
-            set_msg(a, "Linkki ei johda vaulttiin.", 1);
+            set_msg(a, "The link does not lead into the vault.", 1);
             break;
         }
         const char *hash = strchr(t, '#');
@@ -649,7 +649,7 @@ void nav_sw_refresh(app_t *a)
 void nav_sw_open(app_t *a, int mode)
 {
     if (!a->v) {
-        set_msg(a, "Tämä toimii vain vaultissa.", 1);
+        set_msg(a, "This needs a vault.", 1);
         return;
     }
     a->sw.mode = mode;

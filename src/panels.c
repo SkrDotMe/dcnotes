@@ -240,7 +240,7 @@ static void build_links(app_t *a)
     g_ix = ix;
     if (nsrc)
         qsort(src, nsrc, sizeof *src, back_cmp);
-    int k = snprintf(head, sizeof head, "Takaisinviittaukset (%zu)", nsrc + more);
+    int k = snprintf(head, sizeof head, "Backlinks (%zu)", nsrc + more);
     plist_add(l, head, (size_t)k, 0, P_HEAD);
     uint32_t cur = IDX_NONE;
     int readable = 0;
@@ -265,7 +265,7 @@ static void build_links(app_t *a)
     plist_add(l, "", 0, 0, P_HEAD);
     const note_t *M = me != IDX_NONE ? &ix->notes[me] : NULL;
     size_t mark = l->n;
-    k = snprintf(head, sizeof head, "Lähtevät");
+    k = snprintf(head, sizeof head, "Outgoing");
     pitem_t *hp = plist_add(l, head, (size_t)k, 0, P_HEAD);
     (void)hp;
     for (uint32_t i = 0; M && i < M->nlinks; i++) {
@@ -448,7 +448,7 @@ static void save_opt(app_t *a, const char *key, const char *value)
     if (a->cfg.no_config)
         return;
     if (cli_config_save(a->cfg.config, key, value, err, sizeof err) != 0) {
-        snprintf(msg, sizeof msg, "asetus ei tallentunut: %.160s", err);
+        snprintf(msg, sizeof msg, "the setting was not saved: %.160s", err);
         set_msg(a, msg, 1);
     }
 }
@@ -465,7 +465,7 @@ void panels_toggle(app_t *a, int left)
     panels_t *p = &a->pn;
     int *open = left ? &p->left_open : &p->right_open, f = left ? FOCUS_LEFT : FOCUS_RIGHT, was = *open;
     if (!a->v) {
-        set_msg(a, "Tämä toimii vain vaultissa.", 1);
+        set_msg(a, "This needs a vault.", 1);
         return;
     }
     if (*open && p->focus == f) {
