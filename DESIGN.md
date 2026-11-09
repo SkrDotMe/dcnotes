@@ -223,6 +223,9 @@ piilossa ja palaa, kun tilaa on. Alle 80 sarakkeessa käytössä oleva paneeli t
 ikkunan. Tekstille jää aina vähintään 40 saraketta. Tekstin leveys on
 oletuksena enintään 100 saraketta keskitettynä.
 
+Otsikko- ja tilarivi erotetaan viivoilla, jotka yhtyvät ruutujen erottimiin. Alle 8 rivin
+ikkunassa viivat jätetään pois, jotta teksti saa tilan.
+
 Pikahaku ja `[[`-täydennys piirretään koko leveydelle tekstin ja paneelien päälle.
 
 ### 6.1 Live-esikatselu

@@ -238,19 +238,21 @@ static void mouse_key(const kev_t *k)
 {
     ed_t *e = &A.doc->ed;
     int rows = app_text_rows(&A), left = k->mx < A.lw, right = A.rw && k->mx >= A.cols - A.rw;
-    int wheel = k->mb == 64 || k->mb == 65;
+    int wheel = k->mb == 64 || k->mb == 65, ry = k->my - app_text_top(&A);
+    if (!wheel && (ry < 0 || ry >= rows)) /* the header, the footer, the lines */
+        return;
     if (left || right) {
         if (wheel)
             panels_wheel(&A, left, k->mb == 64 ? -3 : 3);
         else if (k->mb == 0 && !k->mrelease)
-            panels_click(&A, left, k->my - 1);
+            panels_click(&A, left, ry);
         return;
     }
     if (A.read.on) {
         if (wheel)
             read_scroll(&A, k->mb == 64 ? -3 : 3);
         else if (k->mb == 0 && !k->mrelease)
-            read_click(&A, k->my - 1, k->mx - A.x0 - A.margin);
+            read_click(&A, ry, k->mx - A.x0 - A.margin);
         return;
     }
     if (wheel) {
@@ -262,7 +264,7 @@ static void mouse_key(const kev_t *k)
     if ((k->mb & 3) != 0 || k->mrelease)
         return;
     size_t off;
-    if (ed_offset_at(e, k->my - 1, k->mx - A.x0 - A.margin, rows, &off) == 0) {
+    if (ed_offset_at(e, ry, k->mx - A.x0 - A.margin, rows, &off) == 0) {
         ed_set_cursor(e, off, motion || (k->mod & MOD_SHIFT));
         if ((k->mod & MOD_CTRL) && !motion)
             nav_follow(&A);

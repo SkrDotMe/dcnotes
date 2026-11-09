@@ -1681,6 +1681,13 @@ static void test_panes(void)
         app_geometry(a);                                                      \
         CHECK(a->lw == (l) && a->rw == (r) && a->tw == (t));                  \
     } while (0)
+    /* a small window has no room for the lines */
+    a->rows = 7;
+    CHECK(!app_divided(a) && app_text_top(a) == 1 && app_text_rows(a) == 5);
+    a->rows = 8;
+    CHECK(app_divided(a) && app_text_top(a) == 2 && app_text_rows(a) == 4);
+    a->rows = 24;
+    CHECK(app_text_rows(a) == 20);
     GEO(130, 28, 0, 101);
     GEO(80, 28, 0, 51);
     GEO(60, 0, 0, 60);          /* the text gets a small window */
@@ -2513,6 +2520,8 @@ static int pty_end(pty_t *t)
 #define CTRL_S "\x13"
 #define CTRL_Z "\x1a"
 
+static void pty_clear(pty_t *t);
+
 static void test_e2e(void)
 {
     if (!g_bin)
@@ -2640,6 +2649,22 @@ static void test_e2e(void)
     pty_keys(&t, CTRL_Q);
     CHECK(pty_end(&t) == 0);
 
+    /* a click lands on the row it is on, below the header and its line */
+    put_text(p, "yksi\nkaksi\nkolme\nneljä\n");
+    pty_start(&t, p);
+    pty_wait(&t, "tallennettu", 2000);
+    pty_clear(&t);
+    pty_keys(&t, "\x1b[<0;2;5M"); /* screen row 5: the third row of text */
+    CHECK(pty_wait(&t, "rivi 3:", 2000));
+    pty_clear(&t);
+    pty_keys(&t, "\x1b[<0;2;1M"); /* the header does nothing */
+    pty_keys(&t, "\x1b[<0;2;2M"); /* nor does the line under it */
+    pty_keys(&t, "\x1b[<0;2;23M");
+    pty_keys(&t, "\x1b[<0;2;24M");
+    CHECK(!pty_seen(&t, "rivi 1:"));
+    pty_keys(&t, CTRL_Q);
+    CHECK(pty_end(&t) == 0);
+
     /* a hostile note and name cannot talk to the terminal */
     const char *h = tp("h\x1b]0;NAME\x07.md");
     static const char EVIL[] = "\x1b]0;PWNED\x07\n\x1b[31mRED\n\xc2\x9b" "31m\xe2\x80\xae" "bidi\n";
@@ -2720,6 +2745,8 @@ static void test_e2e_vault(void)
     /* the screen is divided from the start: the list beside the note */
     CHECK(pty_seen(&t, "Muistiinpanot"));
     CHECK(pty_seen(&t, "\xe2\x94\x82"));
+    CHECK(pty_seen(&t, "\xe2\x94\xac")); /* the lines meet: top of the divider */
+    CHECK(pty_seen(&t, "\xe2\x94\xb4")); /* and its foot */
 
     /* follow a link, come back */
     pty_clear(&t);

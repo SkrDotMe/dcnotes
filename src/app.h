@@ -168,7 +168,11 @@ typedef struct {
     int       follow;
 } app_t;
 
-static inline int app_text_rows(const app_t *a) { return a->rows > 3 ? a->rows - 2 : 1; }
+/* the header and footer rows get a dividing line when there is room for it */
+static inline int app_divided(const app_t *a) { return a->rows >= 8; }
+/* the screen row of the first row of text */
+static inline int app_text_top(const app_t *a) { return app_divided(a) ? 2 : a->rows > 3 ? 1 : 0; }
+static inline int app_text_rows(const app_t *a) { return app_divided(a) ? a->rows - 4 : a->rows > 3 ? a->rows - 2 : 1; }
 
 void set_msg(app_t *a, const char *s, int alert);
 void app_geometry(app_t *a);

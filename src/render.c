@@ -244,7 +244,7 @@ static void build_title(app_t *a)
     if (a->lw && a->tw) {
         /* the name of the list above the list; the note above the note */
         char pane[64], tmp[PATH_MAX + 256];
-        const char *mark = a->pn.focus == FOCUS_LEFT ? (a->utf8 ? "\xe2\x96\xb8 " : "> ") : "";
+        const char *mark = a->pn.focus == FOCUS_LEFT ? (a->utf8 ? "\xe2\x96\xb8 " : "> ") : (a->utf8 ? "\xe2\x97\x86 " : "* ");
         const char *bar = a->utf8 ? "\xe2\x94\x82" : "|";
         int k = snprintf(pane, sizeof pane, "%sMuistiinpanot", mark);
         int cells = cells_of(pane);
@@ -253,6 +253,10 @@ static void build_title(app_t *a)
             pane[k++] = ' ';
         pane[k] = '\0';
         snprintf(tmp, sizeof tmp, "%s%s %s", pane, bar, left);
+        snprintf(left, sizeof left, "%.*s", (int)sizeof left - 1, tmp);
+    } else {
+        char tmp[PATH_MAX + 256];
+        snprintf(tmp, sizeof tmp, "%s%s", a->utf8 ? "\xe2\x97\x86 " : "* ", left);
         snprintf(left, sizeof left, "%.*s", (int)sizeof left - 1, tmp);
     }
     if (a->v && a->v->scanning)
@@ -277,7 +281,7 @@ static void build_status(app_t *a, size_t line, int col)
     int slot = C_DIM;
     long words = doc_words(d);
     if (words >= 0)
-        snprintf(right, sizeof right, "rivi %zu:%d  %ld sanaa", line + 1, col + 1, words);
+        snprintf(right, sizeof right, "rivi %zu:%d %s %ld sanaa", line + 1, col + 1, a->utf8 ? "\xe2\x94\x82" : "|", words);
     else
         snprintf(right, sizeof right, "rivi %zu:%d", line + 1, col + 1);
 
@@ -330,6 +334,35 @@ static void build_status(app_t *a, size_t line, int col)
     left_right(a, slot, left, right);
 }
 
+/* A line between the header or footer and the panes, joined to the lines
+ * between the panes.  The one under the text carries the program's name. */
+static void build_divider(app_t *a, int top)
+{
+    const char *h = a->utf8 ? "\xe2\x94\x80" : "-";
+    const char *join = a->utf8 ? (top ? "\xe2\x94\xac" : "\xe2\x94\xb4") : "+";
+    static const char TAG[] = " dcnotes ";
+    int panes = a->lv.mode == LV_OFF && a->tw; /* a list on the whole window has no panes */
+    int lcol = panes && a->lw ? a->lw - 1 : -1, rcol = panes && a->rw ? a->cols - a->rw : -1;
+    int tl = (int)sizeof TAG - 1 + 2;
+    int tag = -1;
+    if (!top && a->tw >= 24) /* at the right end of the text pane */
+        tag = (rcol >= 0 ? rcol : a->cols) - tl - 2;
+    sgr(a, C_BORDER, 0);
+    for (int c = 0; c < a->cols; c++) {
+        if (c == tag) {
+            sb_str(&L, a->utf8 ? "\xe2\x94\xa4" : "[");
+            sgr(a, C_DIM, 0);
+            sb_str(&L, TAG);
+            sgr(a, C_BORDER, 0);
+            sb_str(&L, a->utf8 ? "\xe2\x94\x9c" : "]");
+            c += tl - 1;
+        } else {
+            sb_str(&L, c == lcol || c == rcol ? join : h);
+        }
+    }
+    sb_str(&L, "\x1b[0m");
+}
+
 /* ---- panels ----------------------------------------------------------- */
 
 static void build_panel_row(app_t *a, const plist_t *l, int row, int w, int focused, int left)
@@ -350,6 +383,7 @@ static void build_panel_row(app_t *a, const plist_t *l, int row, int w, int focu
             slot = C_INFO;
             icon = it->open ? (a->utf8 ? "\xe2\x96\xbe " : "v ") : (a->utf8 ? "\xe2\x96\xb8 " : "> ");
             break;
+        case P_NOTE: icon = a->utf8 ? "\xc2\xb7 " : "- "; break;
         case P_HEAD: slot = C_TITLE; break;
         case P_BACK_NOTE: slot = C_KEY; break;
         case P_BACK_LINE: slot = C_DIM; break;
@@ -503,10 +537,10 @@ static void overlay_rows(app_t *a, int *top, int *n)
     *n = 0;
     int tr = app_text_rows(a);
     if (a->lv.mode != LV_OFF && a->sw.mode == SW_OFF) {
-        *top = 1;
+        *top = app_text_top(a);
         *n = tr;
     } else if (a->sw.mode != SW_OFF) {
-        *top = 1;
+        *top = app_text_top(a);
         *n = 1 + a->sw.n;
         if (a->sw.mode != SW_OPEN)
             *n = 1;
@@ -517,9 +551,9 @@ static void overlay_rows(app_t *a, int *top, int *n)
         int row = ed_cursor_row(&a->doc->ed, tr);
         /* below the cursor if there is room, otherwise above it */
         if (row >= 0 && row + 1 + *n <= tr)
-            *top = 1 + row + 1;
+            *top = app_text_top(a) + row + 1;
         else
-            *top = row >= *n ? 1 + row - *n : 1;
+            *top = row >= *n ? app_text_top(a) + row - *n : app_text_top(a);
     }
 }
 
@@ -619,6 +653,12 @@ void render_frame(app_t *a)
             flush_seg(y, 0, 0, 1, &hidden, &changed);
             continue;
         }
+        if (app_divided(a) && (y == 1 || y == a->rows - 2)) {
+            L.len = 0;
+            build_divider(a, y == 1);
+            flush_seg(y, 0, 0, 1, &hidden, &changed);
+            continue;
+        }
         /* the text moves on under an overlay too */
         int on_doc = 0;
         for (; !a->read.on;) {
@@ -636,7 +676,7 @@ void render_frame(app_t *a)
             r = 0;
             have = 0;
         }
-        int text_y = y - (framed ? 1 : 0);
+        int text_y = y - app_text_top(a);
         if (y >= ov_top && y < ov_top + ov_n && ov_n) {
             L.len = 0;
             build_overlay_row(a, y - ov_top);
@@ -688,7 +728,7 @@ void render_frame(app_t *a)
     if (a->lv.mode != LV_OFF && a->sw.mode == SW_OFF) {
         L.len = 0;
         cx = cells_of(lv_title(a->lv.mode)) + put_safe_n(a, a->lv.q, a->lv.qn, a->cols - cells_of(lv_title(a->lv.mode)) - 1);
-        cy = 1;
+        cy = app_text_top(a);
         want_cursor = 1;
     } else if (a->find.on) {
         char head[8] = " Hae: ";
@@ -701,7 +741,7 @@ void render_frame(app_t *a)
         snprintf(head, sizeof head, "%s", sw_label(a->sw.mode));
         L.len = 0;
         cx = cells_of(head) + put_safe_n(a, a->sw.q, a->sw.qn, a->cols - cells_of(head) - 1);
-        cy = 1;
+        cy = app_text_top(a);
         want_cursor = 1;
     } else {
         cx = a->x0 + a->margin + (cc >= e->width ? e->width - 1 : cc);
