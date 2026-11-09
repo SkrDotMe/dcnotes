@@ -104,7 +104,7 @@ static void measure_ui(const char *bin, const char *root)
         ssize_t r = read(g_pt, seen, sizeof seen);
         if (r <= 0)
             break;
-        if (memmem(seen, (size_t)r, "rivi ", 5))
+        if (memmem(seen, (size_t)r, "line ", 5))
             at = mono_ns();
     }
     printf("first frame  %8.1f ms\n", (double)(at - t0) / 1e6);

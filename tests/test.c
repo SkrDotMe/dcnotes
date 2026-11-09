@@ -1617,7 +1617,7 @@ static void test_read(void)
     uint64_t rev = a->doc->ed.b.rev;
     guide_toggle(a);
     CHECK(a->read.guide && a->read.nrows > 60 && a->read.top == 0);
-    CHECK(!strcmp(rrow(a, 0), "dcnotes-opas"));
+    CHECK(!strcmp(rrow(a, 0), "dcnotes guide"));
     int tables = 0, cut = 0;
     for (size_t i = 0; i < a->read.nrows; i++) {
         tables += !strncmp(rrow(a, i), "\xe2\x94\x8c", 3);
@@ -2307,7 +2307,7 @@ static void test_doc(void)
     doc_save_copy(&d, mono_ns());
     doc_wait(&d);
     CHECK(!d.conflict && !doc_dirty(&d));
-    CHECK(strstr(d.path, "(ristiriita ") && strstr(d.path, ").md"));
+    CHECK(strstr(d.path, "(conflict ") && strstr(d.path, ").md"));
     CHECK(file_is_s(d.path, "baseM"));
     CHECK(file_is_s(p, "theirs"));
     struct stat cs;
@@ -2535,7 +2535,7 @@ static void test_e2e(void)
     put_file(p, RAW, sizeof RAW - 1);
     stat(p, &a);
     pty_start(&t, p);
-    CHECK(pty_wait(&t, "tallennettu", 2000));
+    CHECK(pty_wait(&t, "saved", 2000));
     pty_keys(&t, "\x1b[B\x1b[C");
     pty_keys(&t, CTRL_Q);
     CHECK(pty_end(&t) == 0);
@@ -2545,7 +2545,7 @@ static void test_e2e(void)
     /* type, edit, quit: Ctrl-Q saves */
     put_file(p, "base", 4);
     pty_start(&t, p);
-    pty_wait(&t, "tallennettu", 2000);
+    pty_wait(&t, "saved", 2000);
     pty_keys(&t, "ab\xc3\xa4");
     pty_keys(&t, "\x7f");
     pty_keys(&t, CTRL_Q);
@@ -2556,7 +2556,7 @@ static void test_e2e(void)
     put_file(p, "base", 4);
     stat(p, &a);
     pty_start(&t, p);
-    pty_wait(&t, "tallennettu", 2000);
+    pty_wait(&t, "saved", 2000);
     pty_keys(&t, "x");
     pty_keys(&t, CTRL_Z);
     pty_keys(&t, CTRL_Q);
@@ -2567,7 +2567,7 @@ static void test_e2e(void)
     /* autosave without any key: the file changes by itself */
     put_file(p, "base", 4);
     pty_start(&t, p);
-    pty_wait(&t, "tallennettu", 2000);
+    pty_wait(&t, "saved", 2000);
     pty_keys(&t, "q");
     int saved = 0;
     for (int i = 0; i < 150 && !saved; i++) {
@@ -2581,7 +2581,7 @@ static void test_e2e(void)
     /* a bracketed paste is one undo step; line ends are the note's own */
     put_file(p, "z\r\n", 3);
     pty_start(&t, p);
-    pty_wait(&t, "tallennettu", 2000);
+    pty_wait(&t, "saved", 2000);
     pty_keys(&t, "\x1b[200~one\r\ntwo\r\x1b[201~");
     pty_keys(&t, CTRL_S);
     pty_drain(&t, 200);
@@ -2596,7 +2596,7 @@ static void test_e2e(void)
     for (size_t i = 0; i < ARRAY_LEN(sigs); i++) {
         put_file(p, "base", 4);
         pty_start(&t, p);
-        pty_wait(&t, "tallennettu", 2000);
+        pty_wait(&t, "saved", 2000);
         pty_keys(&t, "s");
         kill(t.pid, sigs[i]);
         CHECK(pty_end(&t) == 0);
@@ -2606,33 +2606,33 @@ static void test_e2e(void)
     /* a foreign write while editing: asks, then keeps both */
     put_file(p, "base", 4);
     pty_start(&t, p);
-    pty_wait(&t, "tallennettu", 2000);
+    pty_wait(&t, "saved", 2000);
     usleep(20000);
     put_file(p, "theirs", 6);
     (void)!write(t.fd, "m", 1);
-    CHECK(pty_wait(&t, "levyll", 4000));
+    CHECK(pty_wait(&t, "changed on disk", 4000));
     pty_drain(&t, 1300);
     CHECK(file_is_s(p, "theirs"));
     pty_keys(&t, "c");
     pty_drain(&t, 300);
-    CHECK(pty_seen(&t, "ristiriita"));
+    CHECK(pty_seen(&t, "conflict"));
     pty_keys(&t, CTRL_Q);
     CHECK(pty_end(&t) == 0);
     CHECK(file_is_s(p, "theirs"));
     char cmd[PATH_MAX + 80];
-    snprintf(cmd, sizeof cmd, "cat '%s'/*ristiriita* | grep -q mbase && rm '%s'/*ristiriita*", g_dir, g_dir);
+    snprintf(cmd, sizeof cmd, "cat '%s'/*conflict* | grep -q mbase && rm '%s'/*conflict*", g_dir, g_dir);
     CHECK(system(cmd) == 0);
 
     /* Ctrl-Q in a conflict asks before losing anything */
     put_file(p, "base", 4);
     pty_start(&t, p);
-    pty_wait(&t, "tallennettu", 2000);
+    pty_wait(&t, "saved", 2000);
     usleep(20000);
     put_file(p, "theirs", 6);
     (void)!write(t.fd, "m", 1);
-    pty_wait(&t, "levyll", 4000);
+    pty_wait(&t, "changed on disk", 4000);
     pty_keys(&t, CTRL_Q);
-    CHECK(pty_wait(&t, "hylk", 2000));
+    CHECK(pty_wait(&t, "again discards", 2000));
     pty_keys(&t, CTRL_Q);
     CHECK(pty_end(&t) == 0);
     CHECK(file_is_s(p, "theirs"));
@@ -2642,7 +2642,7 @@ static void test_e2e(void)
     memset(wide, 'W', 200);
     put_file(p, wide, 200);
     pty_start(&t, p);
-    pty_wait(&t, "tallennettu", 2000);
+    pty_wait(&t, "saved", 2000);
     pty_drain(&t, 100);
     CHECK(pty_seen(&t, "WWWW"));
     CHECK(!pty_seen(&t, "W\x1b[0m\x1b[K"));
@@ -2652,16 +2652,16 @@ static void test_e2e(void)
     /* a click lands on the row it is on, below the header and its line */
     put_text(p, "yksi\nkaksi\nkolme\nneljä\n");
     pty_start(&t, p);
-    pty_wait(&t, "tallennettu", 2000);
+    pty_wait(&t, "saved", 2000);
     pty_clear(&t);
     pty_keys(&t, "\x1b[<0;2;5M"); /* screen row 5: the third row of text */
-    CHECK(pty_wait(&t, "rivi 3:", 2000));
+    CHECK(pty_wait(&t, "line 3:", 2000));
     pty_clear(&t);
     pty_keys(&t, "\x1b[<0;2;1M"); /* the header does nothing */
     pty_keys(&t, "\x1b[<0;2;2M"); /* nor does the line under it */
     pty_keys(&t, "\x1b[<0;2;23M");
     pty_keys(&t, "\x1b[<0;2;24M");
-    CHECK(!pty_seen(&t, "rivi 1:"));
+    CHECK(!pty_seen(&t, "line 1:"));
     pty_keys(&t, CTRL_Q);
     CHECK(pty_end(&t) == 0);
 
@@ -2670,7 +2670,7 @@ static void test_e2e(void)
     static const char EVIL[] = "\x1b]0;PWNED\x07\n\x1b[31mRED\n\xc2\x9b" "31m\xe2\x80\xae" "bidi\n";
     put_file(h, EVIL, sizeof EVIL - 1);
     pty_start(&t, h);
-    pty_wait(&t, "tallennettu", 2000);
+    pty_wait(&t, "saved", 2000);
     pty_drain(&t, 100);
     CHECK(pty_seen(&t, "]0;PWNED")); /* shown as plain text ... */
     CHECK(!pty_seen(&t, "\x1b]0;PWNED")); /* ... never as a sequence */
@@ -2743,7 +2743,7 @@ static void test_e2e_vault(void)
     pty_drain(&t, 200);
 
     /* the screen is divided from the start: the list beside the note */
-    CHECK(pty_seen(&t, "Muistiinpanot"));
+    CHECK(pty_seen(&t, "Notes"));
     CHECK(pty_seen(&t, "\xe2\x94\x82"));
     CHECK(pty_seen(&t, "\xe2\x94\xac")); /* the lines meet: top of the divider */
     CHECK(pty_seen(&t, "\xe2\x94\xb4")); /* and its foot */
@@ -2759,7 +2759,7 @@ static void test_e2e_vault(void)
     /* the quick switcher */
     pty_clear(&t);
     pty_keys(&t, CTRL_O);
-    CHECK(pty_wait(&t, "Avaa:", 2000));
+    CHECK(pty_wait(&t, "Open:", 2000));
     pty_keys(&t, "sub");
     CHECK(pty_wait(&t, "sub/C", 2000));
     pty_clear(&t);
@@ -2781,7 +2781,7 @@ static void test_e2e_vault(void)
     pty_drain(&t, 300);
     (void)!write(t.fd, "\x1b[B", 3);
     pty_drain(&t, 100);
-    CHECK(pty_wait(&t, "Takaisinviittaukset (1)", 2000));
+    CHECK(pty_wait(&t, "Backlinks (1)", 2000));
     CHECK(pty_seen(&t, "[[B]] ja"));
     /* Enter on the source goes there */
     pty_clear(&t);
@@ -2833,7 +2833,7 @@ static void test_e2e_vault(void)
     pty_keys(&t, "\x0e");
     pty_keys(&t, "../pako");
     pty_keys(&t, "\r");
-    CHECK(pty_wait(&t, "Kelvoton", 2000));
+    CHECK(pty_wait(&t, "Invalid", 2000));
 
     /* Ctrl-F: as you type, the match is selected and counted */
     put_text(V("Haku.md"), "ensin Omena\ntoinen omena ja P\xc3\x84\xc3\x84RYN\xc3\x84\n");
@@ -2868,7 +2868,7 @@ static void test_e2e_vault(void)
     pty_keys(&t, "\x1b[B\x1b[B");
     pty_keys(&t, "\r");
     CHECK(pty_wait(&t, "sub/Hakija.md", 2000));
-    CHECK(pty_wait(&t, "rivi 2", 2000));
+    CHECK(pty_wait(&t, "line 2", 2000));
 
     /* filters */
     pty_keys(&t, "\x1b" "f");
@@ -2881,8 +2881,8 @@ static void test_e2e_vault(void)
     /* the command palette finds the tag list */
     pty_clear(&t);
     pty_keys(&t, "\x10");
-    CHECK(pty_wait(&t, "Komento:", 2000));
-    pty_keys(&t, "tagit");
+    CHECK(pty_wait(&t, "Command:", 2000));
+    pty_keys(&t, "tags");
     pty_keys(&t, "\r");
     CHECK(pty_wait(&t, "#hakutagi", 2000));
     pty_keys(&t, "\x1b");
@@ -2902,7 +2902,7 @@ static void test_e2e_vault(void)
     /* neighbours of B: A links to it */
     pty_clear(&t);
     pty_keys(&t, "\x1b" "g");
-    CHECK(pty_wait(&t, "Naapurusto:", 2000));
+    CHECK(pty_wait(&t, "Neighbours:", 2000));
     CHECK(pty_wait(&t, "\xe2\x86\x90 A", 2000) || pty_wait(&t, "\xe2\x86\x92 A", 500));
     pty_keys(&t, "\x1b");
     pty_drain(&t, 60);
@@ -2945,11 +2945,11 @@ static void test_e2e_vault(void)
     pty_drain(&t, 100);
     pty_clear(&t);
     pty_keys(&t, "\x1b" "r");
-    CHECK(pty_wait(&t, "Nime\xc3\xa4:", 2000));
+    CHECK(pty_wait(&t, "Rename:", 2000));
     pty_keys(&t, "\x15"); /* Ctrl-U */
     pty_keys(&t, "Valmis");
     pty_keys(&t, "\r");
-    CHECK(pty_wait(&t, "1 linkki\xc3\xa4 1 tiedostossa", 2000));
+    CHECK(pty_wait(&t, "1 link(s) in 1 file(s)", 2000));
     pty_clear(&t);
     pty_keys(&t, "y");
     CHECK(pty_wait(&t, "Valmis.md", 2000));
@@ -2958,13 +2958,13 @@ static void test_e2e_vault(void)
 
     /* to the trash through the palette */
     pty_keys(&t, "\x10");
-    pty_keys(&t, "roskakori");
+    pty_keys(&t, "trash");
     pty_keys(&t, "\r");
-    CHECK(pty_wait(&t, "Siirr\xc3\xa4 roskakoriin", 2000));
+    CHECK(pty_wait(&t, "Move to trash", 2000));
     pty_keys(&t, "n"); /* no */
     CHECK(access(V("Valmis.md"), F_OK) == 0);
     pty_keys(&t, "\x10");
-    pty_keys(&t, "roskakori");
+    pty_keys(&t, "trash");
     pty_keys(&t, "\r");
     pty_keys(&t, "y");
     pty_drain(&t, 200);
@@ -2980,7 +2980,7 @@ static void test_e2e_vault(void)
     usleep(20000);
     put_text(V("Ero.md"), "sama\nheidan rivi\nloppu\n");
     (void)!write(t.fd, "\x1b[Bma ", 7);
-    CHECK(pty_wait(&t, "levyll", 4000));
+    CHECK(pty_wait(&t, "changed on disk", 4000));
     pty_clear(&t);
     pty_keys(&t, "d");
     CHECK(pty_wait(&t, "heidan rivi", 2000));
@@ -3004,7 +3004,7 @@ static void test_e2e_vault(void)
     pty_drain(&t, 100);
     pty_clear(&t);
     pty_keys(&t, "\x1b" "e");
-    CHECK(pty_wait(&t, "lukutila", 2000));
+    CHECK(pty_wait(&t, "reading", 2000));
     CHECK(pty_seen(&t, "\xe2\x94\x8c"));
     CHECK(!pty_seen(&t, "\x1b]0;HUIJAUS"));
     pty_keys(&t, "xyz\x7f");
@@ -3017,7 +3017,7 @@ static void test_e2e_vault(void)
     pty_keys(&t, "\x1b[200~liitetty\x1b[201~");
     pty_clear(&t);
     pty_keys(&t, "\x1b" "h");
-    CHECK(pty_wait(&t, "dcnotes-opas", 2000));
+    CHECK(pty_wait(&t, "dcnotes guide", 2000));
     pty_keys(&t, "\x1b[200~liitetty2\x1b[201~");
     pty_keys(&t, "abc");
     pty_keys(&t, "\x1b");
@@ -3028,21 +3028,21 @@ static void test_e2e_vault(void)
     /* F1 and the palette open it too */
     pty_clear(&t);
     pty_keys(&t, "\x1bOP");
-    CHECK(pty_wait(&t, "dcnotes-opas", 2000));
+    CHECK(pty_wait(&t, "dcnotes guide", 2000));
     pty_keys(&t, "\x1b");
     pty_drain(&t, 60);
     pty_clear(&t);
     pty_keys(&t, "\x10");
-    pty_keys(&t, "ohje");
+    pty_keys(&t, "help");
     pty_keys(&t, "\r");
-    CHECK(pty_wait(&t, "dcnotes-opas", 2000));
+    CHECK(pty_wait(&t, "dcnotes guide", 2000));
     pty_keys(&t, "\x1b");
     pty_drain(&t, 60);
 
     /* a theme is chosen from a list */
     pty_clear(&t);
     pty_keys(&t, "\x10");
-    pty_keys(&t, "teema");
+    pty_keys(&t, "theme");
     pty_keys(&t, "\r");
     CHECK(pty_wait(&t, "gruvbox", 2000));
     pty_keys(&t, "\x1b");
@@ -3074,7 +3074,7 @@ static void test_e2e_vault(void)
     usleep(20000);
     put_file(V("Isot.md"), "muutettu", 8);
     (void)!write(t.fd, "q", 1);
-    CHECK(pty_wait(&t, "levyll", 4000));
+    CHECK(pty_wait(&t, "changed on disk", 4000));
     pty_drain(&t, 700);
     CHECK(idle_wakeups(&t, 1200) == 0);
     pty_keys(&t, "r"); /* takes the disk text */
