@@ -2,7 +2,7 @@
 
 Kevyt Markdown-muistiinpanotyökalu Linuxin päätteeseen. Vault on tavallinen kansio Markdown-tiedostoja, ja sama kansio toimii myös Obsidianissa: `[[linkit]]`, takaisinviittaukset, tagit, haku ja live-esikatselu ilman liitännäisiä.
 
-Ohjelma on noin 215 KiB:n C-binääri, joka tarvitsee vain libc:n. Se toimii myös SSH:n yli.
+Ohjelma on noin 222 KiB:n C-binääri, joka tarvitsee vain libc:n. Se toimii myös SSH:n yli.
 
 ```bash
 make
@@ -29,6 +29,8 @@ Vault tunnistetaan `.obsidian`- tai `.dcnotes`-kansiosta. Ilman argumenttia etsi
 
 Tallennus on automaattinen sekunnin sisällä muutoksesta.
 
+Vaultissa näyttö on jaettu ruutuihin: vasemmalla muistiinpanolista ja sen vieressä muistiinpano. `Alt-b` avaa kolmannen ruudun linkeille. Alle 120 sarakkeen ikkunassa näkyy yksi sivuruutu kerrallaan, ja alle 80 sarakkeessa sivuruutu täyttää ikkunan, kun siirryt siihen.
+
 ## Näppäimet
 
 | Näppäin | Toiminto | Näppäin | Toiminto |
@@ -38,7 +40,8 @@ Tallennus on automaattinen sekunnin sisällä muutoksesta.
 | `Ctrl-N` | Uusi muistiinpano | `Alt-d` | Päivän muistiinpano |
 | `Ctrl-]` tai `Alt-Enter` | Seuraa linkkiä | `Alt-←` `Alt-→` | Historia |
 | `Ctrl-F` | Hae muistiinpanosta | `Alt-f` | Hae vaultista |
-| `Alt-t` | Tiedostopuu | `Alt-b` | Linkit ja takaisinviittaukset |
+| `Alt-t` | Muistiinpanolista | `Alt-b` | Linkit ja takaisinviittaukset |
+| `Alt-w` | Seuraava ruutu | `Alt-,` `Alt-.` | Kavenna, levennä ruutua |
 | `Alt-o` | Outline | `Alt-g` | Naapurusto |
 | `Alt-e` | Lukutila | `Alt-p` | Esikatselu / lähdeteksti |
 | `Alt-r` | Nimeä | `Alt-x` | Tehtävä päälle tai pois |
@@ -85,6 +88,8 @@ Tiedosto `~/.config/dcnotes/config`, rivit muotoa `avain = arvo`:
 | `tab-width` | Sarkaimen leveys | `4` |
 | `preview` | `off` aloittaa lähdetekstistä | päällä |
 | `mouse` | `off` jättää hiiren päätteelle | päällä |
+| `file-panel` | `off` piilottaa muistiinpanolistan | päällä |
+| `left-width`, `right-width` | Sivuruutujen leveydet | `28`, `34` |
 | `vault` | Oletusvault | – |
 | `clipboard` | `auto`, `osc52`, `tmux`, `screen`, `command`, `file` | `auto` |
 | `copy-command` | Kopiointikomento tilaan `command` | – |

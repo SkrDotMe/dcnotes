@@ -475,6 +475,9 @@ static void handle_key(const kev_t *k)
                 nav_follow(&A);
             return;
         case 'e': read_toggle(&A); return;
+        case 'w': panels_cycle(&A); return;
+        case ',': panels_resize(&A, -2); return;
+        case '.': panels_resize(&A, 2); return;
         case 't': panels_toggle(&A, 1); return;
         case 'b': panels_toggle(&A, 0); return;
         case 'f': views_open(&A, LV_SEARCH); return;
@@ -633,6 +636,8 @@ static int run(void)
     }
     if (A.v)
         vault_step(A.v, 30 * NS_PER_MS); /* a small vault is ready for the first frame */
+    if (A.v && (A.lw || A.rw))
+        panels_refresh(&A, mono_ns());
     ed_follow(&A.doc->ed, app_text_rows(&A));
     render_frame(&A);
 
@@ -914,6 +919,9 @@ static int start_up(char *err, size_t cap)
             return -1;
         }
         A.solo.fd = -1;
+        A.pn.left_open = !A.cfg.no_file_panel;
+        A.pn.left_w = A.cfg.left_width;
+        A.pn.right_w = A.cfg.right_width;
         char vc[PATH_MAX + 32];
         snprintf(vc, sizeof vc, "%s/.dcnotes/config", root);
         cli_vault_config(&A.cfg, vc);

@@ -295,6 +295,24 @@ static void build_links(app_t *a)
         l->sel = l->n ? l->n - 1 : 0;
 }
 
+static void keep_visible(const app_t *a, plist_t *l);
+
+/* the bar of the list stays on the open note while the list is not in use */
+static void tree_follow(app_t *a)
+{
+    plist_t *l = &a->pn.tree;
+    const char *rel = nav_rel(a, a->doc);
+    uint32_t me = rel ? idx_find(&a->v->ix, rel) : IDX_NONE;
+    if (a->pn.focus == FOCUS_LEFT || me == IDX_NONE)
+        return;
+    for (size_t i = 0; i < l->n; i++)
+        if (l->v[i].kind == P_NOTE && l->v[i].note == me) {
+            l->sel = i;
+            keep_visible(a, l);
+            return;
+        }
+}
+
 void panels_refresh(app_t *a, uint64_t now)
 {
     panels_t *p = &a->pn;
@@ -310,6 +328,7 @@ void panels_refresh(app_t *a, uint64_t now)
     if (stale_tree) {
         build_tree(a);
         p->tree_gen = ix->gen;
+        tree_follow(a);
     }
     if (stale_links) {
         build_links(a);
@@ -382,6 +401,9 @@ void panels_key(app_t *a, int key)
         a->pn.focus = FOCUS_TEXT;
         app_geometry(a);
         return;
+    case '\t':
+        panels_cycle(a);
+        return;
     case KEY_UP:
         if (l->sel)
             l->sel--;
@@ -420,10 +442,28 @@ void panels_key(app_t *a, int key)
     keep_visible(a, l);
 }
 
+static void save_opt(app_t *a, const char *key, const char *value)
+{
+    char err[160], msg[220];
+    if (a->cfg.no_config)
+        return;
+    if (cli_config_save(a->cfg.config, key, value, err, sizeof err) != 0) {
+        snprintf(msg, sizeof msg, "asetus ei tallentunut: %.160s", err);
+        set_msg(a, msg, 1);
+    }
+}
+
+static void focus_changed(app_t *a)
+{
+    a->pn.built_ns = 0;
+    app_geometry(a);
+    panels_refresh(a, mono_ns());
+}
+
 void panels_toggle(app_t *a, int left)
 {
     panels_t *p = &a->pn;
-    int *open = left ? &p->left_open : &p->right_open, f = left ? FOCUS_LEFT : FOCUS_RIGHT;
+    int *open = left ? &p->left_open : &p->right_open, f = left ? FOCUS_LEFT : FOCUS_RIGHT, was = *open;
     if (!a->v) {
         set_msg(a, "Tämä toimii vain vaultissa.", 1);
         return;
@@ -435,9 +475,45 @@ void panels_toggle(app_t *a, int left)
         *open = 1;
         p->focus = f;
     }
-    p->built_ns = 0;
+    focus_changed(a);
+    if (left && was != *open) /* it stays as you left it */
+        save_opt(a, "file-panel", *open ? "on" : "off");
+}
+
+void panels_cycle(app_t *a)
+{
+    panels_t *p = &a->pn;
+    if (!a->v)
+        return;
+    int f = p->focus;
+    for (int i = 0; i < 3; i++) {
+        f = (f + 1) % 3;
+        if (f == FOCUS_TEXT || (f == FOCUS_LEFT && p->left_open) || (f == FOCUS_RIGHT && p->right_open))
+            break;
+    }
+    p->focus = f;
+    focus_changed(a);
+}
+
+void panels_resize(app_t *a, int by)
+{
+    panels_t *p = &a->pn;
+    if (!a->v || a->cols < 80)
+        return;
+    int right = p->focus == FOCUS_RIGHT || (!a->lw && a->rw);
+    if (right ? !a->rw : !a->lw)
+        return;
+    int w = (right ? a->rw : a->lw) + by;
+    int most = a->cols - (right ? a->lw : a->rw) - 41;
+    if (w > most)
+        w = most;
+    if (w < 16)
+        w = 16;
+    *(right ? &p->right_w : &p->left_w) = w;
     app_geometry(a);
-    panels_refresh(a, mono_ns());
+    char v[16];
+    snprintf(v, sizeof v, "%d", w);
+    save_opt(a, right ? "right-width" : "left-width", v);
 }
 
 void panels_click(app_t *a, int left, int row)

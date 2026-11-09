@@ -42,6 +42,8 @@ void panels_click(app_t *a, int left, int row);
 void panels_wheel(app_t *a, int left, int by);
 void panels_free(app_t *a);
 void panels_toggle(app_t *a, int left);
+void panels_cycle(app_t *a);            /* to the next pane */
+void panels_resize(app_t *a, int by);   /* the panel in use, or the file list */
 pitem_t *plist_add(plist_t *l, const char *t, size_t n, int depth, int kind);
 void plist_clear(plist_t *l);
 

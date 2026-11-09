@@ -1631,7 +1631,7 @@ static void test_read(void)
     CHECK(cut == 0); /* at 60 columns nothing is cut off */
     static const char *const KEYS[] = {"Ctrl-O", "Ctrl-N", "Alt-d", "Ctrl-P", "Alt-h", "F1", "Ctrl-Q", "Alt-p", "Alt-x", "Alt-m", "Alt-i",
                                        "Ctrl-Z", "Ctrl-Y", "Ctrl-A", "Ctrl-C", "Ctrl-X", "Ctrl-V", "Ctrl-W", "Ctrl-S", "Ctrl-]", "Alt-Enter",
-                                       "Alt-b", "Alt-t", "Alt-g", "Alt-o", "Ctrl-F", "Alt-f", "Alt-e", "Alt-r"};
+                                       "Alt-b", "Alt-t", "Alt-w", "Alt-g", "Alt-o", "Ctrl-F", "Alt-f", "Alt-e", "Alt-r"};
     for (size_t i = 0; i < ARRAY_LEN(KEYS); i++)
         CHECK(strstr(guide_text(), KEYS[i]) != NULL);
     guide_key(a, KEY_END);
@@ -1661,6 +1661,75 @@ static void test_read(void)
     CHECK(file_is_s(cf, "# oma\ntheme = mono\ntab-width = 2\n"));
     CHECK(cli_config_save(cf, "preview", "off", err, sizeof err) == 0);
     CHECK(file_is_s(cf, "# oma\ntheme = mono\ntab-width = 2\npreview = off\n"));
+}
+
+static void test_panes(void)
+{
+    char root[PATH_MAX];
+    make_vault_dir(root, sizeof root, "pa");
+    put_text(R("A.md"), "a");
+    app_t *a = calloc(1, sizeof *a);
+    ops_app(a, root);
+    a->cfg.no_config = 1;
+    CHECK(nav_open_path(a, R("A.md"), (size_t)-1, 1) == 0);
+    panels_t *p = &a->pn;
+    p->left_open = 1;
+
+#define GEO(c, l, r, t)                                                       \
+    do {                                                                      \
+        a->cols = (c);                                                        \
+        app_geometry(a);                                                      \
+        CHECK(a->lw == (l) && a->rw == (r) && a->tw == (t));                  \
+    } while (0)
+    GEO(130, 28, 0, 101);
+    GEO(80, 28, 0, 51);
+    GEO(60, 0, 0, 60);          /* the text gets a small window */
+    p->focus = FOCUS_LEFT;
+    GEO(60, 60, 0, 0);          /* until the list is in use */
+    p->focus = FOCUS_TEXT;
+
+    /* a panel that does not fit is not forgotten */
+    p->right_open = 1;
+    GEO(130, 28, 34, 67);
+    GEO(100, 28, 0, 71);
+    CHECK(p->right_open);
+    p->focus = FOCUS_RIGHT;
+    GEO(100, 0, 34, 66);
+    CHECK(p->left_open);
+    p->focus = FOCUS_TEXT;
+    GEO(130, 28, 34, 67);
+
+    /* the keys go round the panes that are open */
+    panels_cycle(a);
+    CHECK(p->focus == FOCUS_LEFT);
+    panels_cycle(a);
+    CHECK(p->focus == FOCUS_RIGHT);
+    panels_cycle(a);
+    CHECK(p->focus == FOCUS_TEXT);
+    p->right_open = 0;
+    panels_cycle(a);
+    CHECK(p->focus == FOCUS_LEFT);
+    panels_cycle(a);
+    CHECK(p->focus == FOCUS_TEXT);
+    p->left_open = 0;
+    panels_cycle(a);
+    CHECK(p->focus == FOCUS_TEXT);
+
+    /* widths stop at their limits, and the text keeps room */
+    p->left_open = 1;
+    GEO(100, 28, 0, 71);
+    for (int i = 0; i < 50; i++)
+        panels_resize(a, 2);
+    CHECK(a->lw == 59 && a->tw == 40);
+    for (int i = 0; i < 50; i++)
+        panels_resize(a, -2);
+    CHECK(a->lw == 16 && a->tw == 83);
+    /* saved widths that no longer fit do not take the text away */
+    p->left_w = 500;
+    GEO(100, 59, 0, 40);
+#undef GEO
+    ops_done(a);
+    free(a);
 }
 
 /* run the program without a terminal; its output is returned */
@@ -2648,6 +2717,10 @@ static void test_e2e_vault(void)
     CHECK(pty_wait(&t, "A.md", 2000));
     pty_drain(&t, 200);
 
+    /* the screen is divided from the start: the list beside the note */
+    CHECK(pty_seen(&t, "Muistiinpanot"));
+    CHECK(pty_seen(&t, "\xe2\x94\x82"));
+
     /* follow a link, come back */
     pty_clear(&t);
     pty_keys(&t, "\x1d");
@@ -3035,7 +3108,7 @@ int main(int argc, char **argv)
         {"index", test_index},               {"vault", test_vault},
         {"save", test_save_basic},           {"save conflicts", test_save_conflict},
         {"save chaos", test_save_chaos},     {"document", test_doc},
-        {"reading mode", test_read},         {"rename and trash", test_rename},   {"batch commands", test_batch},
+        {"reading mode", test_read},         {"panes", test_panes},         {"rename and trash", test_rename},   {"batch commands", test_batch},
         {"end to end", test_e2e},            {"end to end, vault", test_e2e_vault},
     };
     for (size_t i = 0; i < ARRAY_LEN(T); i++) {

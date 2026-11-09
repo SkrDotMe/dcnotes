@@ -17,8 +17,8 @@ Kaikki kuusi vaihetta (luku 13) on toteutettu. Mitatut luvut ovat luvussa 12.
 | Muistiinpano ei katoa | Atominen tallennus, ristiriitojen tunnistus, roskakori (luku 7) | Sähkökatko menettää enintään viime sekunnin |
 | Nopea avaus | Indeksointi taustalla viipaleissa | Ensimmäinen ruutu ≈30 ms, 10 000 muistiinpanoa < 0,5 s (mitattu: 36 ms ja 237 ms) |
 | Pieni muisti | Sisältöä ei pidetä muistissa | ≈500 B muistiinpanoa kohden + avoimet puskurit (mitattu 20 linkillä ja 22 tagilla: 805 B) |
-| Pieni ohjelma | Vain libc, LTO | ≈300 KiB riisuttuna (mitattu: 215 KiB) |
-| Toimii SSH:n yli | Vain muuttuneet rivit, OSC 52 -leikepöytä | Merkin kirjoitus ≈ yksi rivi liikennettä (mitattu 120×40-ikkunassa: 305 B) |
+| Pieni ohjelma | Vain libc, LTO | ≈300 KiB riisuttuna (mitattu: 222 KiB) |
+| Toimii SSH:n yli | Vain muuttuneet rivit, OSC 52 -leikepöytä | Merkin kirjoitus ≈ yksi rivi liikennettä (mitattu 120×40-ikkunassa: 298 B) |
 | Lepää levossa | Ei ajastimia ilman syytä | `poll(-1)`, kun mikään ei odota |
 | Turvallinen | Muistiinpanon tavut eivät ohjaa päätettä eivätkä aja mitään (luku 11) | – |
 
@@ -214,8 +214,13 @@ sulkeiden ja `[[ ]]`-parin täydennys, valinnan muotoilu.
  ● tallentamatta   rivi 7:3   312 sanaa                  indeksoitu 4 812
 ```
 
-Alle 120 sarakkeen ikkunaan mahtuu vain yksi sivupaneeli, ja avatessa toinen sulkeutuu.
-Alle 80 sarakkeessa käytössä oleva paneeli täyttää ikkunan. Tekstin leveys on
+Vaultissa näyttö on oletuksena jaettu: muistiinpanolista vasemmalla ja teksti sen
+vieressä. `Alt-w` kiertää ruudut, ja `Alt-,` ja `Alt-.` säätävät leveyttä. Valinnat
+tallentuvat asetuksiin.
+
+Alle 120 sarakkeen ikkunaan mahtuu vain yksi sivupaneeli. Toinen pysyy auki mutta
+piilossa ja palaa, kun tilaa on. Alle 80 sarakkeessa käytössä oleva paneeli täyttää
+ikkunan. Tekstille jää aina vähintään 40 saraketta. Tekstin leveys on
 oletuksena enintään 100 saraketta keskitettynä.
 
 Pikahaku ja `[[`-täydennys piirretään koko leveydelle tekstin ja paneelien päälle.
@@ -379,6 +384,7 @@ asetuksissa, ja komentopaletti löytää kaiken.
 | `Ctrl-Z` `Ctrl-Y` | Undo, redo | `Ctrl-Q` | Lopeta |
 | `Alt-p` | Esikatselu / lähdeteksti | `Ctrl-S` | Tallenna heti |
 | `Alt-o` | Outline | `Alt-r` | Nimeä |
+| `Alt-w` | Seuraava ruutu | `Alt-,` `Alt-.` | Ruudun leveys |
 | `Alt-h`, `F1` | Ohje | | |
 
 Leikepöytä kirjoittaa OSC 52:lla (dcjsonin `clip.c`). Liittäminen tulee päätteen
@@ -465,9 +471,9 @@ i5-10400F, WSL2, ext4, `make bench`. Ikkuna 120×40.
 | Koko vaultin indeksointi | 237 ms | < 500 ms |
 | Uudelleenkäynti, ei muutoksia | 14 ms | – |
 | Muisti | 805 B muistiinpanoa kohden | ≈500 B, ylittyi |
-| Ohjelman koko | 215 KiB | ≈300 KiB |
-| Näppäimestä ruudulle (sis. päätteen) | 0,3 ms, pahin 0,9 ms | – |
-| Kirjain SSH:n yli | 305 B | ≈ yksi rivi |
+| Ohjelman koko | 222 KiB | ≈300 KiB |
+| Näppäimestä ruudulle (sis. päätteen) | 0,3–0,8 ms, pahin 1,9 ms | – |
+| Kirjain SSH:n yli | 298 B | ≈ yksi rivi |
 | Nuolinäppäin SSH:n yli | 178 B | – |
 | Takaisinviittaukset | 1,5 ms | ≈ 1 ms |
 | Pikahaku | 1,2 ms | – |

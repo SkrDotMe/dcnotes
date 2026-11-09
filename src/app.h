@@ -36,6 +36,7 @@ typedef struct {
 
 typedef struct {
     int       left_open, right_open, focus;
+    int       left_w, right_w;  /* 0 = the default width */
     plist_t   tree, links;
     uint32_t  tree_gen, links_gen;
     const doc_t *links_doc;
@@ -154,6 +155,7 @@ typedef struct {
     int       cols, rows;
     int       theme, color_mode, utf8;
     int       lw, rw, x0, tw, margin; /* panes: left, right, text start and width */
+    int       geo_cols, geo_rows;     /* the window app_geometry last saw */
     int       conflict_hidden;
     char      confirm[PATH_MAX + 32]; /* waiting for y/n: what to ask about */
     int       confirm_kind;           /* ASK_*                              */

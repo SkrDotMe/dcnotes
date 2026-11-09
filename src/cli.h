@@ -17,6 +17,7 @@ typedef struct {
     char        copy_command[512];
     char        vault[512];
     char        daily_folder[256], daily_format[64], daily_template[256], templates_folder[256];
+    int         no_file_panel, left_width, right_width;
     int         dump_links, json, dot;
     const char *cmd, *arg1, *arg2;     /* a batch command and its arguments */
     const char *vault_arg;             /* --vault DIR                       */

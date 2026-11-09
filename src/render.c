@@ -236,16 +236,36 @@ static void left_right(app_t *a, int slot, const char *left, const char *right)
 static void build_title(app_t *a)
 {
     const doc_t *d = a->doc;
-    char left[PATH_MAX + 16], right[64] = "";
+    char left[PATH_MAX + 128], right[64] = "";
     const char *rel = nav_rel(a, d);
     snprintf(left, sizeof left, "%s%.*s", doc_dirty(d) ? (a->utf8 ? "\xe2\x97\x8f " : "* ") : "", PATH_MAX, rel ? rel : d->path);
     if (a->read.guide)
         snprintf(left, sizeof left, "Ohje");
+    if (a->lw && a->tw) {
+        /* the name of the list above the list; the note above the note */
+        char pane[64], tmp[PATH_MAX + 256];
+        const char *mark = a->pn.focus == FOCUS_LEFT ? (a->utf8 ? "\xe2\x96\xb8 " : "> ") : "";
+        const char *bar = a->utf8 ? "\xe2\x94\x82" : "|";
+        int k = snprintf(pane, sizeof pane, "%sMuistiinpanot", mark);
+        int cells = cells_of(pane);
+        (void)k;
+        for (int i = cells; i < a->lw - 2 && k + 1 < (int)sizeof pane; i++)
+            pane[k++] = ' ';
+        pane[k] = '\0';
+        snprintf(tmp, sizeof tmp, "%s%s %s", pane, bar, left);
+        snprintf(left, sizeof left, "%.*s", (int)sizeof left - 1, tmp);
+    }
     if (a->v && a->v->scanning)
         snprintf(right, sizeof right, "indeksoidaan %u", a->v->ix.live);
     else if (d->ed.readonly)
         snprintf(right, sizeof right, "vain luku");
-    else if (!a->read.guide)
+    else if (a->rw && a->tw) {
+        const char *mark = a->pn.focus == FOCUS_RIGHT ? (a->utf8 ? "\xe2\x96\xb8 " : "> ") : "";
+        int k = snprintf(right, sizeof right, "%s %sLinkit", a->utf8 ? "\xe2\x94\x82" : "|", mark);
+        for (int i = cells_of(right); i < a->rw - 1 && k + 1 < (int)sizeof right; i++)
+            right[k++] = ' ';
+        right[k] = '\0';
+    } else if (!a->read.guide)
         snprintf(right, sizeof right, "Alt-h ohje");
     left_right(a, C_TITLE, left, right);
 }
@@ -317,7 +337,7 @@ static void build_panel_row(app_t *a, const plist_t *l, int row, int w, int focu
     size_t i = l->top + (size_t)row;
     int inner = w - 1;
     if (!left) {
-        sgr(a, C_BORDER, 0);
+        sgr(a, focused ? C_TITLE : C_BORDER, 0);
         sb_str(&L, a->utf8 ? "\xe2\x94\x82" : "|");
     }
     int col = 0;
@@ -363,7 +383,7 @@ static void build_panel_row(app_t *a, const plist_t *l, int row, int w, int focu
     sb_str(&L, "\x1b[0m");
     spaces(inner - col);
     if (left) {
-        sgr(a, C_BORDER, 0);
+        sgr(a, focused ? C_TITLE : C_BORDER, 0);
         sb_str(&L, a->utf8 ? "\xe2\x94\x82" : "|");
         sb_str(&L, "\x1b[0m");
     }
@@ -566,6 +586,11 @@ void render_frame(app_t *a)
     int ov_top, ov_n;
     overlay_rows(a, &ov_top, &ov_n);
     if (ov_top != g_ov_top || ov_n != g_ov_n) {
+        for (int y = g_ov_top; g_ov_n > 0 && y < g_ov_top + g_ov_n && y < a->rows; y++) {
+            char pos[32];
+            int k = snprintf(pos, sizeof pos, "\x1b[%d;1H\x1b[0m\x1b[K", y + 1);
+            ob_write(pos, (size_t)k);
+        }
         g_force = 1;
         g_ov_top = ov_top;
         g_ov_n = ov_n;

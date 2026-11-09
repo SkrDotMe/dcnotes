@@ -23,6 +23,8 @@
 #define MSG_NS  (4 * NS_PER_SEC)
 #define LEFT_W  28
 #define RIGHT_W 34
+#define MIN_TEXT 41
+#define MIN_PANEL 16
 
 void set_msg(app_t *a, const char *s, int alert)
 {
@@ -32,32 +34,41 @@ void set_msg(app_t *a, const char *s, int alert)
 }
 
 /* Which panes are on screen.  Below 120 columns only one panel fits next
- * to the text, and below 80 columns the panel in use takes the window. */
+ * to the text, and below 80 columns the panel in use takes the window.  A
+ * panel that does not fit stays open and comes back when there is room. */
 void app_geometry(app_t *a)
 {
     panels_t *p = &a->pn;
     int c = a->cols, l = p->left_open, r = p->right_open;
+    int lw0 = p->left_w ? p->left_w : LEFT_W, rw0 = p->right_w ? p->right_w : RIGHT_W;
+    int old_l = a->lw, old_r = a->rw;
     a->lw = a->rw = 0;
     if (c < 80) {
         if (p->focus == FOCUS_LEFT && l)
             a->lw = c;
         else if (p->focus == FOCUS_RIGHT && r)
             a->rw = c;
-    } else if (c < 120) {
-        if (l && r) { /* the one in use stays */
-            if (p->focus == FOCUS_RIGHT)
-                l = p->left_open = 0;
-            else
-                r = p->right_open = 0;
-        }
-        a->lw = l ? LEFT_W : 0;
-        a->rw = r ? RIGHT_W : 0;
     } else {
-        a->lw = l ? LEFT_W : 0;
-        a->rw = r ? RIGHT_W : 0;
+        if (c < 120 && l && r) {
+            if (p->focus == FOCUS_RIGHT)
+                l = 0;
+            else
+                r = 0;
+        }
+        a->lw = l ? lw0 : 0;
+        a->rw = r ? rw0 : 0;
+        int over = MIN_TEXT - (c - a->lw - a->rw);
+        if (over > 0) { /* the text keeps a usable width */
+            int *w = a->rw >= a->lw ? &a->rw : &a->lw;
+            *w = *w - over < MIN_PANEL ? MIN_PANEL : *w - over;
+        }
     }
-    a->x0 = a->lw < c ? a->lw : 0;
-    a->tw = c - a->lw - a->rw;
+    int moved = old_l != a->lw || old_r != a->rw || a->geo_cols != c || a->geo_rows != a->rows;
+    a->geo_cols = c;
+    a->geo_rows = a->rows;
+    int air = a->lw && a->lw < c ? 1 : 0; /* between the list and the text */
+    a->x0 = a->lw < c ? a->lw + air : 0;
+    a->tw = c - a->lw - a->rw - air;
     if (a->tw < 0)
         a->tw = 0;
     if (a->doc) {
@@ -72,7 +83,8 @@ void app_geometry(app_t *a)
         a->margin = a->tw > w ? (a->tw - w) / 2 : 0;
     }
     a->follow = 1;
-    render_invalidate(1);
+    if (moved)
+        render_invalidate(1);
 }
 
 const char *nav_rel(const app_t *a, const doc_t *d)

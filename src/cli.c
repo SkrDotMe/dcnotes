@@ -45,6 +45,7 @@ const char *cli_usage(void)
            "Keys:  Alt-h or F1 guide\n"
            "       Ctrl-S save now   Ctrl-Q quit   Ctrl-Z undo   Ctrl-Y redo\n"
            "       Ctrl-A all   Ctrl-C copy   Ctrl-X cut   Ctrl-V paste (internal)\n"
+           "       Alt-w next pane   Alt-, narrower   Alt-. wider\n"
            "       Ctrl-O open note   Ctrl-N new note   Ctrl-] or Alt-Enter follow link\n"
            "       Alt-Left / Alt-Right history   Alt-t files   Alt-b links\n"
            "       Ctrl-P commands   Ctrl-F find   Alt-f search vault   Alt-o outline\n"
@@ -206,6 +207,14 @@ static int apply(config_t *c, const char *k, const char *v)
         c->no_mouse = !strcmp(v, "off") || !strcmp(v, "no");
         return 0;
     }
+    if (!strcmp(k, "file-panel")) {
+        c->no_file_panel = !strcmp(v, "off") || !strcmp(v, "no");
+        return 0;
+    }
+    if (!strcmp(k, "left-width"))
+        return to_int(v, 16, 500, &c->left_width);
+    if (!strcmp(k, "right-width"))
+        return to_int(v, 16, 500, &c->right_width);
     if (!strcmp(k, "preview")) {
         if (c->set & SET_PREVIEW)
             return 0;
