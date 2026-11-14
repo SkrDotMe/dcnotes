@@ -1,142 +1,142 @@
 # dcnotes
 
-Kevyt Markdown-muistiinpanotyökalu Linuxin päätteeseen. Vault on tavallinen kansio Markdown-tiedostoja, ja sama kansio toimii myös Obsidianissa: `[[linkit]]`, takaisinviittaukset, tagit, haku ja live-esikatselu ilman liitännäisiä.
+A light Markdown notes tool for the Linux terminal. A vault is a plain folder of Markdown files, and the same folder also works in Obsidian: `[[links]]`, backlinks, tags, search and live preview, without plugins.
 
-Ohjelma on noin 222 KiB:n C-binääri, joka tarvitsee vain libc:n. Se toimii myös SSH:n yli.
+The program is a C binary of about 222 KiB that needs only libc. It also works over SSH.
 
 ```bash
 make
-./dcnotes ~/muistiinpanot
+./dcnotes ~/notes
 ```
 
-Asennus kansioon `/usr/local/bin` (muu paikka valinnalla `PREFIX=`):
+To install into `/usr/local/bin` (`PREFIX=` picks another place):
 
 ```bash
 sudo make install
 ```
 
-Kääntämiseen tarvitaan gcc ja make. Ohjelma toimii vain Linuxissa.
+Building needs gcc and make. The program runs on Linux only.
 
-## Käynnistys
+## Starting
 
 ```bash
-dcnotes ~/muistiinpanot        # avaa vaultin, viimeksi muokattu muistiinpano ensin
-dcnotes muistio.md             # avaa tiedoston; jos se on vaultissa, vault tulee mukaan
-dcnotes                        # etsii vaultin nykyisestä kansiosta ylöspäin
+dcnotes ~/notes        # opens the vault, with the last note you edited
+dcnotes memo.md        # opens a file; if it is in a vault, the vault comes along
+dcnotes                # looks for a vault from the current folder upwards
 ```
 
-Vault tunnistetaan `.obsidian`- tai `.dcnotes`-kansiosta. Ilman argumenttia etsitään myös muuttujasta `$DCNOTES_VAULT` ja asetuksesta `vault`. Kansio kelpaa vaultiksi myös ilman merkkiä, kun se annetaan argumenttina.
+A vault is recognised by a `.obsidian` or `.dcnotes` folder. Without an argument, the `$DCNOTES_VAULT` variable and the `vault` setting are also tried. Any folder works as a vault when given as an argument.
 
-Tallennus on automaattinen sekunnin sisällä muutoksesta.
+Saving is automatic, within a second of a change.
 
-Vaultissa näyttö on jaettu ruutuihin: vasemmalla muistiinpanolista ja sen vieressä muistiinpano. `Alt-b` avaa kolmannen ruudun linkeille. Alle 120 sarakkeen ikkunassa näkyy yksi sivuruutu kerrallaan, ja alle 80 sarakkeessa sivuruutu täyttää ikkunan, kun siirryt siihen.
+In a vault the screen is divided into panes: the note list on the left and the note beside it. `Alt-b` opens a third pane for links. Under 120 columns one side pane shows at a time, and under 80 columns a side pane fills the window when you move to it.
 
-## Näppäimet
+## Keys
 
-| Näppäin | Toiminto | Näppäin | Toiminto |
+| Key | Action | Key | Action |
 | --- | --- | --- | --- |
-| `Alt-h` tai `F1` | Ohje ohjelman sisällä | `Ctrl-P` | Komentopaletti |
-| `Ctrl-O` | Avaa muistiinpano | | |
-| `Ctrl-N` | Uusi muistiinpano | `Alt-d` | Päivän muistiinpano |
-| `Ctrl-]` tai `Alt-Enter` | Seuraa linkkiä | `Alt-←` `Alt-→` | Historia |
-| `Ctrl-F` | Hae muistiinpanosta | `Alt-f` | Hae vaultista |
-| `Alt-t` | Muistiinpanolista | `Alt-b` | Linkit ja takaisinviittaukset |
-| `Alt-w` | Seuraava ruutu | `Alt-,` `Alt-.` | Kavenna, levennä ruutua |
-| `Alt-o` | Outline | `Alt-g` | Naapurusto |
-| `Alt-e` | Lukutila | `Alt-p` | Esikatselu / lähdeteksti |
-| `Alt-r` | Nimeä | `Alt-x` | Tehtävä päälle tai pois |
-| `Alt-i` `Alt-m` | Kursiivi, lihavointi | `Tab` `Shift-Tab` | Sisennys |
-| `Ctrl-Z` `Ctrl-Y` | Undo, redo | `Ctrl-A` | Valitse kaikki |
-| `Ctrl-C` `Ctrl-X` | Kopioi, leikkaa | `Ctrl-V` | Liitä sisäinen leikepöytä |
-| `Ctrl-S` | Tallenna heti | `Ctrl-Q` | Lopeta |
+| `Alt-h` or `F1` | Guide inside the program | `Ctrl-P` | Command palette |
+| `Ctrl-O` | Open a note | | |
+| `Ctrl-N` | New note | `Alt-d` | Daily note |
+| `Ctrl-]` or `Alt-Enter` | Follow a link | `Alt-←` `Alt-→` | History |
+| `Ctrl-F` | Find in the note | `Alt-f` | Search the vault |
+| `Alt-t` | Note list | `Alt-b` | Links and backlinks |
+| `Alt-w` | Next pane | `Alt-,` `Alt-.` | Narrower, wider pane |
+| `Alt-o` | Outline | `Alt-g` | Neighbours |
+| `Alt-e` | Reading mode | `Alt-p` | Preview / source |
+| `Alt-r` | Rename | `Alt-x` | Toggle a task |
+| `Alt-i` `Alt-m` | Italic, bold | `Tab` `Shift-Tab` | Indent, outdent |
+| `Ctrl-Z` `Ctrl-Y` | Undo, redo | `Ctrl-A` | Select all |
+| `Ctrl-C` `Ctrl-X` | Copy, cut | `Ctrl-V` | Paste the internal clipboard |
+| `Ctrl-S` | Save now | `Ctrl-Q` | Quit |
 
-`[[` avaa täydennyksen, ja `Enter` tai `Tab` hyväksyy sen. Muut toiminnot löytyvät `Ctrl-P`:llä: tagit, tehtävät, orvot, rikkinäiset linkit, linkittämättömät maininnat, mallit, roskakoriin siirto ja teeman vaihto.
+`[[` opens completion, and `Enter` or `Tab` accepts it. Everything else is in `Ctrl-P`: tags, tasks, orphans, broken links, unlinked mentions, templates, moving to the trash and changing the theme.
 
-Kopiointi toimii myös SSH:n yli (OSC 52, jos pääte sallii sen). Muualta liitetään päätteen omalla liittämisellä.
+Copying also works over SSH (OSC 52, if the terminal allows it). Text from elsewhere is pasted with the terminal's own paste.
 
-Vaultin haussa toimivat `tag:aihe`, `path:kansio`, `file:nimi`, `line:sana` ja `"kaksi sanaa"`. Haku ohittaa kirjainkoon.
+Vault search understands `tag:topic`, `path:folder`, `file:name`, `line:word` and `"two words"`. It ignores case.
 
-Lukutilassa `Tab` valitsee linkin, `Enter` seuraa sitä, ja `Alt-e` palaa muokkaukseen.
+In reading mode `Tab` selects a link, `Enter` follows it, and `Alt-e` returns to editing.
 
-## Komennot
+## Commands
 
-Skripteille ilman päätettä. Vault tulee valinnasta `--vault`, muuttujasta `$DCNOTES_VAULT` tai nykyisestä kansiosta ylöspäin.
+For scripts, with no terminal needed. The vault comes from `--vault`, the `$DCNOTES_VAULT` variable, or the current folder upwards.
 
 ```bash
-dcnotes search "kysely"            # polku:rivi: teksti
-dcnotes --json tags                # koneluettavana
-dcnotes backlinks Muistio
+dcnotes search "query"             # path:line: text
+dcnotes --json tags                # machine-readable
+dcnotes backlinks Memo
 dcnotes orphans
 dcnotes broken
-dcnotes new "Kansio/Uusi nimi"
+dcnotes new "Folder/New name"
 dcnotes daily
-dcnotes rename Vanha "Kansio/Uusi"  # päivittää linkit
-dcnotes graph --dot | dot -Tsvg > graafi.svg
-dcnotes check                      # exit-koodi 1, jos linkkejä on rikki tai nimiä kahdesti
+dcnotes rename Old "Folder/New"    # updates the links
+dcnotes graph --dot | dot -Tsvg > graph.svg
+dcnotes check                      # exit status 1 if links are broken or names repeat
 ```
 
-Samanniminen tiedosto voittaa komennon, joten `./tags` avaa aina tiedoston.
+A file with the same name wins over a command, so `./tags` always opens the file.
 
-## Asetukset
+## Settings
 
-Tiedosto `~/.config/dcnotes/config`, rivit muotoa `avain = arvo`:
+The file `~/.config/dcnotes/config`, with lines of the form `key = value`:
 
-| Avain | Merkitys | Oletus |
+| Key | Meaning | Default |
 | --- | --- | --- |
 | `theme` | `default`, `nord`, `gruvbox`, `dracula`, `solarized`, `mono`, `light` | `default` |
-| `text-width` | Tekstin enimmäisleveys | `100` |
-| `tab-width` | Sarkaimen leveys | `4` |
-| `preview` | `off` aloittaa lähdetekstistä | päällä |
-| `mouse` | `off` jättää hiiren päätteelle | päällä |
-| `file-panel` | `off` piilottaa muistiinpanolistan | päällä |
-| `left-width`, `right-width` | Sivuruutujen leveydet | `28`, `34` |
-| `vault` | Oletusvault | – |
+| `text-width` | Widest text column | `100` |
+| `tab-width` | Tab stop | `4` |
+| `preview` | `off` starts in the source view | on |
+| `mouse` | `off` leaves the mouse to the terminal | on |
+| `file-panel` | `off` hides the note list | on |
+| `left-width`, `right-width` | Widths of the side panes | `28`, `34` |
+| `vault` | Default vault | – |
 | `clipboard` | `auto`, `osc52`, `tmux`, `screen`, `command`, `file` | `auto` |
-| `copy-command` | Kopiointikomento tilaan `command` | – |
-| `clip-max` | Tätä suuremmat kopiot (tavua) menevät tiedostoon | `1048576` |
-| `daily-folder` | Päivän muistiinpanojen kansio | vaultin juuri |
-| `daily-format` | Nimi strftime-muodossa | `%Y-%m-%d` |
-| `daily-template` | Malli päivän muistiinpanolle, polku vaultissa | – |
-| `templates-folder` | Mallien kansio | `Templates` |
+| `copy-command` | Copy command for the `command` mode | – |
+| `clip-max` | Larger copies (bytes) go to a file | `1048576` |
+| `daily-folder` | Folder of the daily notes | vault root |
+| `daily-format` | Name in strftime format | `%Y-%m-%d` |
+| `daily-template` | Template for the daily note, a path in the vault | – |
+| `templates-folder` | Folder of the templates | `Templates` |
 
-Mallit voivat käyttää muuttujia `{{title}}`, `{{date}}`, `{{time}}` ja `{{date:YYYY-MM-DD}}`.
+Templates can use `{{title}}`, `{{date}}`, `{{time}}` and `{{date:YYYY-MM-DD}}`.
 
-Tiedostossa `<vault>/.dcnotes/config` voi olla vain neljä viimeistä avainta. Vault voi olla peräisin muualta, joten sen asetukset eivät pääse esimerkiksi ajamaan komentoja.
+The file `<vault>/.dcnotes/config` can hold only the last four keys. A vault may come from somewhere else, so its settings must not be able to, for example, run commands.
 
-## Yhteensopivuus Obsidianin kanssa
+## Compatibility with Obsidian
 
-dcnotes muuttaa tiedostosta vain ne tavut, joita muokkaat, eikä lue tai kirjoita `.obsidian`-kansiota.
+dcnotes changes only the bytes of a file that you edit, and it neither reads nor writes the `.obsidian` folder.
 
-Linkkien selvitys, tagit ja nimeämisen tulos on verrattu oikeaan Obsidianiin testivaultissa (`tests/compat`), ja eroja oli 0. Sääntö on päätelty Obsidianin toiminnasta, koska sitä ei ole dokumentoitu, joten se voi muuttua uusissa versioissa. Saman pituisissa kaksoisnimissä Obsidianin oma valinta vaihtelee ajosta toiseen, ja dcnotes valitsee aakkosjärjestyksessä.
+Link resolution, tags and the result of renaming have been compared with a real Obsidian on a test vault (`tests/compat`), with 0 differences. The rules were worked out from how Obsidian behaves, since they are not documented, so they may change in new versions. Between duplicate names of equal path length Obsidian's own choice varies from one run to the next, and dcnotes picks alphabetically.
 
-Mukana eivät ole liitännäiset, Canvas, Sync, Publish, kuvien näyttäminen eikä graafinen graafinäkymä. Kuva näkyy paikkamerkkinä, ja sen voi avata ulkoisesti vahvistuksen jälkeen.
+Not included: plugins, Canvas, Sync, Publish, displaying images and a graphical graph view. An image shows as a placeholder and can be opened externally after confirmation.
 
-## Tiedon turvallisuus
+## Data safety
 
-- Tallennus on atominen: muistiinpano on aina kokonaan vanha tai kokonaan uusi.
-- Jos tiedosto muuttuu levyllä kesken muokkauksen, ohjelma ei kirjoita sen päälle vaan kysyy: lataa levyltä, pidä omani, tallenna kopiona tai näytä erot.
-- Istunnon ensimmäisestä tallennuksesta jää varmuuskopio kansioon `~/.local/state/dcnotes/backup`. Kopiot siivotaan 7 päivän jälkeen.
-- Roskakoriin siirto vie tiedoston vaultin `.trash`-kansioon, josta sen voi siirtää käsin takaisin.
-- Muistiinpanon sisältö tai tiedostonimi ei voi ohjata päätettä eikä ajaa mitään. Linkit ulos avataan vain vahvistuksen jälkeen.
+- Saving is atomic: a note is always either entirely old or entirely new.
+- If a file changes on disk during editing, the program does not write over it but asks: reload, keep mine, save a copy or show the differences.
+- The first save of a session leaves a backup in `~/.local/state/dcnotes/backup`. Backups are removed after 7 days.
+- Moving to the trash puts the file in the vault's `.trash` folder, from where it can be moved back by hand.
+- The content or name of a note cannot control the terminal or run anything. Outside links open only after confirmation.
 
-## Rajoitukset
+## Limitations
 
-- Usean tiedoston nimeäminen ei ole atominen. Jos se keskeytyy, tiedostot ovat ehjiä, mutta osa linkeistä voi jäädä rikki. Ne näkyvät rikkinäisten linkkien listassa.
-- Setext-otsikoita (`Otsikko` ja `===` seuraavalla rivillä) ei tunnisteta, eivätkä rivin sisäiset muotoilut jatku seuraavalle riville.
-- Symlinkkejä ei seurata vaultin sisällä.
-- Rivittyvillä listakohdilla ei ole riippuvaa sisennystä.
-- Yli 32 MiB:n tiedostot avautuvat vain luku -tilassa.
-- Sumea haku ei rinnasta `a`:ta ja `ä`:tä.
+- Renaming across several files is not atomic. If it is interrupted the files are intact, but some links may be left broken. They show up in the list of broken links.
+- Setext headings (`Title` with `===` on the next line) are not recognised, and inline formatting does not continue onto the next line.
+- Symbolic links inside a vault are not followed.
+- Wrapped list items have no hanging indent.
+- Files over 32 MiB open read-only.
+- Fuzzy matching does not treat `a` and `ä` as the same letter.
 
-Ohjelmaa on testattu WSL2:ssa. Oikeaa sähkökatkoa, kylmää levyä ja hitaita verkkolevyjä ei ole testattu.
+The program has been tested on WSL2. A real power failure, a cold disk and slow network drives have not been tested.
 
-## Kehitys
+## Development
 
 ```bash
-make debug    # ASan ja UBSan
-make test     # yksikkötestit, kaaostestit ja ajot pseudopäätteessä
-make fuzz     # fuzzerit
-make bench    # mittaukset
+make debug    # ASan and UBSan
+make test     # unit tests, chaos tests and runs in a pseudo-terminal
+make fuzz     # fuzzers
+make bench    # measurements
 ```
 
-Suunnitteluratkaisut ja mitatut luvut ovat tiedostossa [DESIGN.md](DESIGN.md).
+Design decisions and measured numbers are in [DESIGN.md](DESIGN.md).

@@ -1,532 +1,539 @@
-# dcnotes – suunnitelma
+# dcnotes – design
 
-`dcnotes` on C17:llä kirjoitettu kevyt muistiinpanotyökalu Linuxille. Se on
-Obsidianin ydin päätteessä ilman liitännäisiä: tavallinen kansio Markdown-
-tiedostoja, `[[wikilinkit]]`, takaisinviittaukset, tagit, haku ja live-esikatselu.
-Se noudattaa dcjsonin mallia: ei riippuvuuksia (vain libc, ei ncursesia),
-yksisäikeinen `poll()`-silmukka, erotuspohjainen piirto ja sama Makefile-rakenne.
+`dcnotes` is a light notes tool for Linux, written in C17. It is the core of
+Obsidian in a terminal, without plugins: a plain folder of Markdown files,
+`[[wikilinks]]`, backlinks, tags, search and live preview. It follows the dcjson
+model: no dependencies (libc only, no ncurses), a single-threaded `poll()` loop,
+diff-based drawing and the same Makefile layout.
 
-Kaikki kuusi vaihetta (luku 13) on toteutettu. Mitatut luvut ovat luvussa 12.
+All six phases (chapter 13) are done. Measured numbers are in chapter 12.
 
-## 1. Tavoitteet ja rajaus
+## 1. Goals and scope
 
-| Tavoite | Ratkaisu | Tavoiteluku |
+| Goal | Solution | Target |
 |---|---|---|
-| Tiedostot ovat ainoa totuus | Ei tietokantaa eikä pysyvää indeksiä (luku 3) | – |
-| Sama kansio toimii Obsidianissa | Sama syntaksi, muuttumattomat tavut (luku 4) | Tallennus ilman muokkausta ei kirjoita mitään |
-| Muistiinpano ei katoa | Atominen tallennus, ristiriitojen tunnistus, roskakori (luku 7) | Sähkökatko menettää enintään viime sekunnin |
-| Nopea avaus | Indeksointi taustalla viipaleissa | Ensimmäinen ruutu ≈30 ms, 10 000 muistiinpanoa < 0,5 s (mitattu: 36 ms ja 237 ms) |
-| Pieni muisti | Sisältöä ei pidetä muistissa | ≈500 B muistiinpanoa kohden + avoimet puskurit (mitattu 20 linkillä ja 22 tagilla: 805 B) |
-| Pieni ohjelma | Vain libc, LTO | ≈300 KiB riisuttuna (mitattu: 222 KiB) |
-| Toimii SSH:n yli | Vain muuttuneet rivit, OSC 52 -leikepöytä | Merkin kirjoitus ≈ yksi rivi liikennettä (mitattu 120×40-ikkunassa: 298 B) |
-| Lepää levossa | Ei ajastimia ilman syytä | `poll(-1)`, kun mikään ei odota |
-| Turvallinen | Muistiinpanon tavut eivät ohjaa päätettä eivätkä aja mitään (luku 11) | – |
+| The files are the only truth | No database and no persistent index (chapter 3) | – |
+| The same folder works in Obsidian | The same syntax, unchanged bytes (chapter 4) | Saving without an edit writes nothing |
+| A note is never lost | Atomic save, conflict detection, trash (chapter 7) | A power failure loses at most the last second |
+| Fast start | Indexing in the background, in slices | First frame ≈30 ms, 10,000 notes < 0.5 s (measured: 36 ms and 237 ms) |
+| Small memory | Note contents are not kept in memory | ≈500 B per note + open buffers (measured with 20 links and 22 tags: 805 B) |
+| Small program | libc only, LTO | ≈300 KiB stripped (measured: 222 KiB) |
+| Works over SSH | Only changed rows are sent, OSC 52 clipboard | Typing a letter ≈ one row of traffic (measured at 120×40: 298 B) |
+| Idle when idle | No timers without a reason | `poll(-1)` when nothing is waiting |
+| Safe | The bytes of a note cannot control the terminal or run anything (chapter 11) | – |
 
-**Oletus:** dcnotes on päätesovellus (TUI), koska muu dc-perhe on sellainen ja
-"ei riippuvuuksia" sulkee GTK:n ja Qt:n pois. Jos graafinen käyttöliittymä on
-tarpeen, luvut 3–7 pysyvät ja vain luvut 8–9 vaihtuvat.
+**Assumption:** dcnotes is a terminal application (TUI), because the rest of the
+dc family is and "no dependencies" rules out GTK and Qt.
 
-| Mukana (Obsidianin ydin) | Korvattu kevyemmällä | Pois |
+| Included (the core of Obsidian) | Replaced by something lighter | Left out |
 |---|---|---|
-| Vault = kansio `.md`-tiedostoja | Graafi → naapurusto tekstinä ja `--dot`-vienti | Liitännäiset ja niiden API |
-| `[[linkki]]`, `[[a\|alias]]`, `[[a#otsikko]]`, `![[upotus]]` | Kuvat → paikkamerkki, avaus `xdg-open`illa | Canvas, Bases, Dataview |
-| Takaisinviittaukset, linkittämättömät maininnat | Välilehdet → puskurilista ja historia | Sync, Publish |
-| Tagit, frontmatter, aliakset | Muokattavat teemat → dcjsonin teemamoottori | CSS, MathJax, Mermaid, PDF-katselu |
-| Pikahaku, komentopaletti, koko vaultin haku | | Vim-tila (ei ensimmäiseen versioon) |
-| Live-esikatselu ja lukutila | | |
-| Päivän muistiinpano, mallipohjat, jäsennys (outline) | | |
-| Nimeäminen linkkien päivityksellä | | |
+| Vault = a folder of `.md` files | Graph → neighbourhood as text and `--dot` export | Plugins and their API |
+| `[[link]]`, `[[a\|alias]]`, `[[a#heading]]`, `![[embed]]` | Images → placeholder, opened with `xdg-open` | Canvas, Bases, Dataview |
+| Backlinks, unlinked mentions | Tabs → buffer list and history | Sync, Publish |
+| Tags, frontmatter, aliases | Custom themes → the dcjson theme engine | CSS, MathJax, Mermaid, PDF viewing |
+| Quick switcher, command palette, vault-wide search | | Vim mode |
+| Live preview and reading mode | | |
+| Daily note, templates, outline | | |
+| Renaming with link updates | | |
 
-## 2. Arkkitehtuuri
+## 2. Architecture
 
 ```
  vault/*.md ── inotify ──┐
-      │ read (viipaleissa)│
+      │ read (in slices) │
       ▼                  ▼
- scan.c ──► md.c ──► index.c  muistiinpanot, symbolit, linkit, tagit
+ vault.c ─► md.c ──► index.c  notes, symbols, links, tags
               │         │
-              │         ├─► switcher.c   pikahaku, [[-täydennys, paletti
-              │         └─► panels.c     puu, takaisinviittaukset, tagit, outline
+              │         ├─► switcher.c   quick switcher, [[ completion
+              │         ├─► panels.c     note list, backlinks
+              │         └─► views.c      search and whole-window lists
               ▼
- buffer.c ─► layout.c ─► render.c ─► terminal.c
- (aukko-      (rivitys,     (rivi- ja paneelikohtaiset
-  puskuri,     piilotus)     tiivisteet, vain muutokset)
-  undo)
+ buffer.c ─► view.c ─► layout.c ─► render.c ─► terminal.c
+ (gap buffer, (hiding)  (wrapping)  (a hash per row and pane,
+  undo)                              only changes are sent)
       │
-      └─► save.c ─ fork ─► kirjoitus, fsync, rename
+      └─► save.c ─ fork ─► write, fsync, rename
 ```
 
-Moduulit `dcnotes/src/`-kansiossa. Merkityt kopioidaan dcjsonista samaan tapaan
-kuin dcjson kopioi ne dcmonista, koska repossa ei ole yhteistä kirjastoa:
+The modules are in `src/`. Those marked are copied from dcjson, as dcjson copied
+them from dcmon, because there is no shared library:
 
-| Moduuli | Alkuperä | Tehtävä |
+| Module | Origin | Purpose |
 |---|---|---|
-| `terminal.c`, `input.c`, `util.c` | dcjson | Raaka tila, näppäimet, hiiri, bracketed paste |
-| `theme.c`, `cli.c`, `clip.c` | dcjson | Teemat, asetustiedosto, OSC 52 |
-| `utf8.c` | dcjson, laajennettu | Lisäksi kirjainkoon taitto ja grafeemit (luku 6.4) |
-| `md.c` | uusi | Yksi Markdown-jäsennin indeksille ja piirrolle |
-| `index.c`, `vault.c` | uusi | Vaultin tila; läpikäynti ja inotify |
-| `buffer.c`, `edit.c` | uusi | Teksti, undo, muokkauskomennot |
-| `view.c`, `layout.c`, `render.c` | uusi | Näyttöteksti, visuaaliset rivit, paneelit |
-| `save.c`, `ops.c` | uusi | Tallennus; nimeäminen, poisto, roskakori |
-| `views.c`, `switcher.c`, `panels.c` | uusi | Haku ja listanäkymät, pikahaku, paneelit |
-| `main.c`, `nav.c`, `batch.c` | uusi | Silmukka, puskurit ja linkit, komentorivikäyttö |
+| `terminal.c`, `input.c`, `util.c` | dcjson | Raw mode, keys, mouse, bracketed paste |
+| `theme.c`, `clip.c` | dcjson | Themes, OSC 52 |
+| `utf8.c` | dcjson, extended | Also case folding and grapheme clusters (chapter 6.4) |
+| `cli.c` | new | Options and the configuration file |
+| `md.c` | new | One Markdown parser for the index and for drawing |
+| `index.c`, `vault.c` | new | The state of the vault; walking it and inotify |
+| `buffer.c`, `edit.c` | new | Text, undo, editing commands |
+| `view.c`, `layout.c`, `render.c` | new | Display text, visual rows, panes |
+| `doc.c`, `save.c`, `ops.c` | new | One open note; saving; renaming, deleting, trash |
+| `views.c`, `switcher.c`, `panels.c` | new | Search and list views, quick switcher, panes |
+| `read.c`, `guide.c` | new | Reading mode, the guide |
+| `main.c`, `nav.c`, `batch.c` | new | The loop, buffers and links, command-line use |
 
-**Yksi jäsennin kaikkeen.** Indeksoija ja piirto kutsuvat samaa `md.c`:tä. Näin
-ruudulla linkiltä näyttävä asia on myös indeksissä linkki, eikä koodilohkon sisällä
-oleva `[[x]]` päädy takaisinviittauksiin.
+**One parser for everything.** The indexer and the drawing code call the same
+`md.c`. What looks like a link on screen is therefore a link in the index, and a
+`[[x]]` inside a code block does not end up in the backlinks.
 
-## 3. Indeksi
+## 3. The index
 
-**Ei pysyvää indeksiä ensimmäisessä versiossa.** Indeksi rakennetaan muistiin joka
-käynnistyksessä taustaviipaleissa, jolloin välimuistin mitätöintiä ei tarvitse
-ratkaista ollenkaan. Avattu muistiinpano ja tiedostopuu näkyvät heti, ja
-puuttuvien linkkien tilaksi näytetään "indeksoidaan". Levyvälimuisti lisätään vain,
-jos mittaus osoittaa kylmän käynnistyksen haitaksi.
+**No persistent index.** The index is built in memory at every start, in
+background slices, so cache invalidation does not have to be solved at all. The
+opened note and the note list show at once, and the title row says "indexing"
+until the walk is done. A disk cache would be added only if measurements showed a
+cold start to be a problem.
 
 ```c
 typedef struct {
-    uint32_t target;     /* symboli, ei muistiinpano                      */
-    uint32_t off;        /* linkin alku tiedostossa                       */
+    uint32_t target;     /* a symbol, not a note                          */
+    uint32_t off;        /* start of the link in the file                 */
     uint32_t line;
-    uint16_t len;        /* pidempi ei ole linkki                         */
-    uint8_t  kind;       /* WIKI, EMBED, MD_LINK, MD_IMAGE                */
-    uint8_t  flags;      /* ALIAS, SUBPATH, ...                           */
-} link_t;                /* 16 tavua                                      */
+    uint16_t len;        /* a longer one is not a link                    */
+    uint8_t  kind;       /* MD_EV_WIKI, _EMBED, _LINK, _IMAGE             */
+    uint8_t  flags;
+} link_t;                /* 16 bytes                                      */
 
 typedef struct {
-    uint32_t path, name_sym;       /* alueella, vault-suhteellinen        */
-    uint64_t mtime_ns, size;
-    uint64_t hash;                 /* sisällön tiiviste, ristiriitoihin   */
-    link_t  *links;                /* tiedostokohtainen lohko             */
+    uint32_t path, path_len;       /* raw, vault-relative, in the arena   */
+    uint32_t name_sym, path_sym;
+    uint64_t mtime_ns, size, hash; /* hash of the contents                */
+    link_t   *links;               /* one block per file                  */
     uint32_t *tags, *aliases;
-    uint32_t nlinks, ntags, naliases, nheads, title;
+    uint32_t nlinks, ntags, naliases;
+    uint32_t next_same;            /* next note with the same name        */
+    uint32_t seen, flags;
 } note_t;
 ```
 
-* **Linkit osoittavat symboleihin, eivät muistiinpanoihin.** Symboli on
-  normalisoitu kohdenimi. Sen selvitys välimuistitetaan, ja `generation`-laskuri
-  kasvaa, kun muistiinpanoja lisätään tai poistetaan. Puuttuvan muistiinpanon luonti
-  korjaa kaikki siihen osoittavat linkit ilman yhtään indeksin kirjoitusta.
-* **Ei käänteistä indeksiä.** Takaisinviittaukset löytyvät käymällä linkit läpi ja
-  vertaamalla selvitettyä kohdetta. 10 000 muistiinpanoa ja 200 000 linkkiä on
-  noin millisekunnin työ (mitattu 1,4–1,6 ms), ja se tehdään vain, kun avoin
-  muistiinpano tai sen linkit muuttuvat ja paneeli on näkyvissä.
-  Päivitys on yhden lohkon vaihto: vanha pois, jäsennys, uusi tilalle.
-* **Linkin selvitys** on sama kuin Obsidianissa (mitattu, luku 12): tarkka polku
-  vaultin juuresta, sitten lyhin ehdokas linkin lähteen kansion alta, sitten lyhin
-  ehdokas koko vaultista. Ehdokkaita ovat muistiinpanot, joiden polku loppuu linkin
-  tekstiin kokonaisina kansioina. Saman pituisista Obsidian valitsee ajosta toiseen
-  eri tavalla, joten dcnotes valitsee aakkosjärjestyksessä. Vertailu ei huomioi
-  kirjainkokoa ja käyttää NFC-muotoa. Lähde vaikuttaa vain, jos ehdokkaita on useita:
-  muuten tulos on symbolin välimuistissa.
-* **Markdown-linkit** `[a](kansio/b.md)` puretaan (`%20`) ja selvitetään kuten
-  `[[linkit]]`. Vain `./` ja `../` ovat suhteellisia lähteen kansioon. Juuren ylittävä
-  polku jää nimeksi, joka ei johda mihinkään. Ulkoiset osoitteet eivät tule indeksiin.
-* **`[[#otsikko]]`** ja **`[[ ]]`** ovat linkkejä muistiinpanoon itseensä, ja kohteen
-  ympäriltä poistetaan välilyönnit.
-* **Aliakset** näkyvät pikahaussa ja täydennyksessä, ja täydennys kirjoittaa
-  `[[Muistiinpano|alias]]`. `[[alias]]` ei selvity, koska Obsidian ei selvitä sitä.
-* **Muokattava puskuri** indeksoidaan uudelleen 300 ms tauon jälkeen, joten
-  outline ja linkit ovat ajan tasalla ennen tallennusta.
+* **Links point to symbols, not notes.** A symbol is a normalised target name. What
+  it refers to is cached, and a generation counter grows when notes are added or
+  removed. Creating a missing note fixes every link to it without a single write
+  to the index.
+* **No reverse index.** Backlinks are found by walking the links and comparing the
+  resolved target. 10,000 notes and 200,000 links take about a millisecond (measured
+  1.4–1.6 ms), and it is done only when the open note or its links change and the
+  pane is visible. An update swaps one block: the old one out, parse, the new one in.
+* **Link resolution** is the same as in Obsidian (measured, chapter 12): an exact
+  path from the vault root, then the shortest candidate under the folder of the
+  link's source, then the shortest candidate in the whole vault. The candidates are
+  the notes whose path ends in the link text at a folder boundary. Among paths of
+  equal length Obsidian chooses differently from one run to the next, so dcnotes
+  chooses alphabetically. Comparison ignores case and uses NFC. The source matters
+  only when there are several candidates; otherwise the result is in the symbol's
+  cache.
+* **Markdown links** `[a](folder/b.md)` are decoded (`%20`) and resolved like
+  `[[links]]`. Only `./` and `../` are relative to the folder of the source. A path
+  that climbs above the root stays a name that leads nowhere. External addresses do
+  not enter the index.
+* **`[[#heading]]`** and **`[[ ]]`** link to the note itself, and white space around
+  a target is removed.
+* **Aliases** appear in the quick switcher and in completion, and completion writes
+  `[[Note|alias]]`. `[[alias]]` does not resolve, because it does not in Obsidian.
+* **The buffer being edited** is indexed again after a 300 ms pause, so the outline
+  and links are current before the note is saved.
 
-### 3.1 Muutokset levyllä (watch.c)
+### 3.1 Changes on disk (vault.c)
 
-inotify seuraa jokaista kansiota, ei tiedostoja: `IN_CREATE`, `IN_DELETE`,
+inotify watches every folder, not files: `IN_CREATE`, `IN_DELETE`,
 `IN_MOVED_FROM/TO`, `IN_CLOSE_WRITE`.
 
-* `IN_Q_OVERFLOW` käynnistää täyden uudelleenläpikäynnin (mtime + koko).
-* `ENOSPC` tarkoittaa, että vahtiraja on täynnä. Siirrytään 30 s läpikäyntiin ja
-  kerrotaan siitä tilarivillä. Raja voi vanhemmissa järjestelmissä olla vain 8192.
-* sshfs ja NFS eivät raportoi etämuutoksia. Paikkaukseksi fokustapahtuma
-  (`CSI ?1004h`) tarkistaa vaultin, ja tallennus tarkistaa tiedoston aina itse.
-* Omat kirjoitukset tunnistetaan vertaamalla mtimeä ja kokoa tallennuksen
-  palauttamiin arvoihin, joten ne eivät laukaise uudelleenlatausta.
+* `IN_Q_OVERFLOW` starts a full walk (mtime + size).
+* `ENOSPC` means the watch limit is reached. The program falls back to a walk every
+  30 s and says so on the status row. On older systems the limit can be as low as
+  8192.
+* sshfs and NFS do not report remote changes. As a remedy a focus event
+  (`CSI ?1004h`) checks the vault, and a save always checks the file itself.
+* The program's own writes are recognised by comparing the file with what the save
+  reported and by the hash of the text, so they do not cause a reload.
 
-## 4. Yhteensopivuus Obsidianin kanssa
+## 4. Compatibility with Obsidian
 
-**Periaate:** dcnotes muuttaa tiedostosta vain ne tavut, joita käyttäjä muokkaa.
-Muokkaamatonta puskuria ei kirjoiteta koskaan.
+**Principle:** dcnotes changes only the bytes of a file that the user edits. An
+unedited buffer is never written.
 
-| Asia | Käsittely |
+| Item | Handling |
 |---|---|
-| CRLF | Säilyy. Uudet rivinvaihdot noudattavat tiedoston vallitsevaa tapaa |
-| Virheellinen UTF-8 | Näkyy merkkinä `�`, tavut säilyvät |
-| Viimeinen rivinvaihto | Ei lisätä eikä poisteta |
-| Frontmatter | Luetaan `tags`, `aliases` ja `[[linkit]]` arvoissa, kuten Obsidian 1.9:stä alkaen. `tag:` ja `tags: a, b` eivät ole tageja, eikä välilyönnin sisältävä arvo. Muu YAML säilyy koskemattomana |
-| Kommentit | `%%kommentin%%` teksti piilotetaan, mutta sen linkit ja tagit lasketaan. `<!-- HTML-kommentin -->` sisältöä ei lasketa |
-| `.obsidian/` | Ei lueta eikä kirjoiteta |
-| `.trash/` | Sama kansio kuin Obsidianin vault-roskakorilla |
-| Omat asetukset | `~/.config/dcnotes/config` ja `<vault>/.dcnotes/config` |
+| CRLF | Kept. New line breaks follow the file's dominant style |
+| Invalid UTF-8 | Shown as `�`, the bytes are kept |
+| Final line break | Neither added nor removed |
+| Frontmatter | `tags`, `aliases` and `[[links]]` in values are read, as Obsidian does from 1.9 on. `tag:` and `tags: a, b` are not tags, nor is a value with a space. Other YAML is left untouched |
+| Comments | The text of a `%%comment%%` is hidden, but its links and tags count. The contents of an `<!-- HTML comment -->` do not |
+| `.obsidian/` | Neither read nor written |
+| `.trash/` | The same folder as Obsidian's vault trash |
+| Own settings | `~/.config/dcnotes/config` and `<vault>/.dcnotes/config` |
 
-**Syntaksi:** CommonMarkin käytännöllinen osajoukko sekä `[[…]]`, `![[…]]`,
-`#tagi/ali`, `==korostus==`, `~~yliviivaus~~`, `%%kommentti%%`, `^lohko-id`,
-`- [ ]`-tehtävät, `> [!note]`-huomautukset ja taulukot. Täyttä CommonMark-
-yhteensopivuutta ei tavoitella. Jäsennys on rivikohtaista yhden tavun lohkotilasta,
-ja siitä seuraa kaksi tietoista rajoitusta:
+**Syntax:** a practical subset of CommonMark, plus `[[…]]`, `![[…]]`, `#tag/sub`,
+`==highlight==`, `~~strikethrough~~`, `%%comment%%`, `^block-id`, `- [ ]` tasks,
+`> [!note]` callouts and tables. Full CommonMark compatibility is not a goal.
+Parsing is per line from a one-byte block state, which brings two deliberate
+limitations:
 
-- Rivin sisäiset muotoilut eivät jatku seuraavalle riville.
-- Setext-otsikoita (`Otsikko` + `===`) ei tunnisteta, koska se vaatisi seuraavan
-  rivin lukemista. `---` on aina vaakaviiva.
+- Inline formatting does not continue onto the next line.
+- Setext headings (`Title` + `===`) are not recognised, because that would need
+  reading the next line. `---` is always a rule.
 
-Sisennetty koodi tunnistetaan kuten Obsidianissa: tyhjän rivin jälkeen ja listan
-ulkopuolella.
+Indented code is recognised as in Obsidian: after a blank line and outside a list.
 
-Yli 64 KiB:n riveille ei tehdä rivin sisäistä jäsennystä.
+Lines over 64 KiB get no inline parsing.
 
-**Vaultin tunnistus:** argumentti, `$DCNOTES_VAULT`, ylöspäin haku (`.obsidian` tai
-`.dcnotes`), asetuksen `vault =`, muuten virhe. Pistealkuiset kansiot ohitetaan.
-Symlinkkejä ei seurata ilman asetusta `follow-symlinks = yes`.
+**Finding the vault:** the argument, `$DCNOTES_VAULT`, searching upwards (`.obsidian`
+or `.dcnotes`), the `vault =` setting, otherwise an error. Folders starting with a
+dot are skipped. Symbolic links are not followed.
 
-## 5. Editori
+## 5. The editor
 
-**Teksti** on aukkopuskuri, koska muistiinpanot ovat pieniä. Köysi tai piece table
-olisi turhaa koodia. Yli `max-note`-rajan (oletus 32 MiB) menevät tiedostot avataan
-vain luku -tilassa.
+**The text** is a gap buffer, because notes are small. A rope or a piece table would
+be needless code. Files over 32 MiB open read-only.
 
-**Rivitaulu** sisältää jokaisen rivin alkusiirtymän ja yhden tavun lohkotilaa
-(tavallinen, koodiaita, frontmatter, `%%`-kommentti). Muokkaus merkitsee vanhentuneen
-alueen, ja tila lasketaan ennen seuraavaa piirtoa eteenpäin vain, kunnes se täsmää
-vanhaan. Koodiaidan avaus on ainoa koko loppua koskeva tapaus.
+**The line table** holds the start offset of each line and one byte of block state
+(plain, code fence, frontmatter, `%%` comment). An edit marks the stale range, and
+before the next frame the state is recomputed forward only until it matches the old
+one. Opening a code fence is the only case that affects the whole rest of the note.
 
-**Päätteen tila:** toisin kuin dcjsonissa `ISIG` on pois, koska `Ctrl-C` ja `Ctrl-Z`
-ovat editorin näppäimiä. Rivin tyhjennys lähetetään ennen sisältöä, koska ilman
-autowrapia täyden rivin jälkeinen `CSI K` pyyhkisi viimeisen merkin.
+**Terminal mode:** unlike dcjson, `ISIG` is off, because `Ctrl-C` and `Ctrl-Z` are
+editor keys. The erase of a row is sent before its contents, because without
+autowrap a `CSI K` after a full row would wipe the last character.
 
-**Undo** on lineaarinen loki `(siirtymä, poistettu, lisätty, kursori)`. Peräkkäinen
-kirjoitus yhdistetään, ja yli sekunnin tauko aloittaa uuden askeleen. Liitos ja
-linkkien uudelleenkirjoitus ovat yksi askel. Historia elää istunnon ajan.
+**Undo** is a linear log of `(offset, deleted, inserted, cursor)`. Consecutive typing
+is merged, and a pause of over a second starts a new step. A paste and a rewrite of
+links are one step each. The history lives for the session.
 
-**Markdown-apu:** listan jatko Enterillä, sisennys Tabilla, tehtävän vaihto,
-sulkeiden ja `[[ ]]`-parin täydennys, valinnan muotoilu.
+**Markdown help:** lists continue on Enter, Tab indents, tasks toggle, brackets and
+`[[ ]]` pairs complete, and a selection can be formatted.
 
-## 6. Näkymä ja piirto
+## 6. View and drawing
 
 ```
-┌ Muistio ──────────┬ Projektit/dcnotes.md ─────────────┬ Takaisinviittaukset ┐
-│ ▾ Projektit       │ Suunnitelma                       │ ▾ Päivä 2026-11-07  │
-│   • dcnotes       │                                   │   …katso [[dcnotes]]│
-│   • ahjo          │ Katso myös ahjo ja shttpd.        │ ▾ Ideat             │
-│ ▸ Päivät          │                                   │                     │
-│ ▾ Tagit           │ ☐ indeksi                         │ Lähtevät            │
-│   #c (12)         │ ☑ rajaus                          │   ahjo, shttpd      │
-└───────────────────┴───────────────────────────────────┴─────────────────────┘
- ● tallentamatta   rivi 7:3   312 sanaa                  indeksoitu 4 812
+ ◆ Notes                   │ ● Projects/dcnotes.md             │ Links
+───────────────────────────┬───────────────────────────────────┬───────────────────
+ ▾ Projects                │ Design                            │ Backlinks (2)
+   · dcnotes               │                                   │ Day 2026-11-07
+   · ahjo                  │ See also ahjo and shttpd.         │   see [[dcnotes]]
+ ▸ Days                    │                                   │
+ · Home                    │ ☐ index                           │ Outgoing
+                           │ ☑ scope                           │ ahjo, shttpd
+───────────────────────────┴───────────────────┤ dcnotes ├─────┴───────────────────
+ unsaved                                                 line 7:3 │ 312 words
 ```
 
-Vaultissa näyttö on oletuksena jaettu: muistiinpanolista vasemmalla ja teksti sen
-vieressä. `Alt-w` kiertää ruudut, ja `Alt-,` ja `Alt-.` säätävät leveyttä. Valinnat
-tallentuvat asetuksiin.
+In a vault the screen is divided by default: the note list on the left and the text
+beside it. `Alt-w` goes round the panes, and `Alt-,` and `Alt-.` set the width. The
+choices are saved in the settings.
 
-Alle 120 sarakkeen ikkunaan mahtuu vain yksi sivupaneeli. Toinen pysyy auki mutta
-piilossa ja palaa, kun tilaa on. Alle 80 sarakkeessa käytössä oleva paneeli täyttää
-ikkunan. Tekstille jää aina vähintään 40 saraketta. Tekstin leveys on
-oletuksena enintään 100 saraketta keskitettynä.
+Under 120 columns only one side pane fits. The other stays open but hidden and comes
+back when there is room. Under 80 columns the pane in use fills the window. The text
+always keeps at least 40 columns, and it is at most 100 columns wide by default,
+centred.
 
-Otsikko- ja tilarivi erotetaan viivoilla, jotka yhtyvät ruutujen erottimiin. Alle 8 rivin
-ikkunassa viivat jätetään pois, jotta teksti saa tilan.
+The title and status rows are divided from the panes by lines that join the lines
+between the panes. Windows under 8 rows leave them out to keep room for the text.
 
-Pikahaku ja `[[`-täydennys piirretään koko leveydelle tekstin ja paneelien päälle.
+The quick switcher and `[[` completion are drawn across the whole width, over the
+text and the panes.
 
-### 6.1 Live-esikatselu
+### 6.1 Live preview
 
-Merkinnät (`**`, `#`, `[[ ]]`, `[](…)`) piilotetaan kaikilta riveiltä paitsi
-kursorin riviltä ja valinnan koskemilta riveiltä. `Alt-p` vaihtaa lähdetekstiin.
+Markup (`**`, `#`, `[[ ]]`, `[](…)`) is hidden on every line except the cursor's and
+those the selection touches. `Alt-p` switches to the source.
 
-**Tärkeä yksinkertaistus:** piilotus on rivikohtainen, joten kursori on aina
-raakatekstin rivillä. Kursorin ei koskaan tarvitse kulkea piilotetun tekstin läpi.
+**An important simplification:** hiding works per line, so the cursor is always on a
+line of raw text. The cursor never has to travel through hidden text.
 
-**Toteutus:** `md.c` antaa jokaiselle lähdetavulle attribuutin, ja `view.c` rakentaa
-niistä näyttötekstin sekä kartan näyttötavuista lähdetavuihin. Rivitys ja piirto
-käsittelevät vain näyttötekstiä eivätkä tiedä piilotuksesta mitään. Kartan tarvitsevat
-vain hiiri ja valinnan korostus. Pystysuora liike käyttää kohderivin raakatekstiä,
-koska rivi muuttuu raa'aksi kursorin saapuessa.
+**Implementation:** `md.c` gives every source byte an attribute, and `view.c` builds
+from them the display text and a map from display bytes to source bytes. Wrapping and
+drawing handle only display text and know nothing about hiding. Only the mouse and
+the selection highlight need the map. Vertical movement uses the raw text of the
+target line, because the line turns raw when the cursor arrives.
 
-**Lukutila** (`Alt-e`) ei kulje editorin rivilogiikan kautta, koska taulukot ja
-upotukset tekevät rivejä, joita lähteessä ei ole. Muistiinpano asetellaan kerran
-valmiiksi riviluetteloksi, ja vieritys on indeksin siirtoa. Se asetellaan uudelleen
-vain, kun teksti, leveys tai vaultin muistiinpanojen joukko muuttuu.
+**Reading mode** (`Alt-e`) does not go through the editor's line logic, because tables
+and embeds make rows that do not exist in the source. The note is laid out once into
+a list of finished rows, and scrolling moves an index. It is laid out again only when
+the text, the width or the set of notes in the vault changes.
 
-- Frontmatter, koodiaidat ja kommentit eivät näy.
-- Taulukot tasataan, ja liian leveät solut katkaistaan merkillä `…`. Yli 500 rivin tai
-  32 sarakkeen taulukko näytetään tavallisina riveinä.
-- Rivi, jolla on pelkkä `![[upotus]]`, avataan paikalleen, myös `#otsikko` ja `^lohko`.
-  Syvyys on enintään 4, ja sykli jää merkiksi.
-- Tab valitsee linkin ja Enter seuraa sitä, koska lukutilassa ei ole kursoria.
-- Näkyvissä on puskurin teksti, myös tallentamaton.
+- Frontmatter, code fences and comments are not shown.
+- Tables are aligned, and cells that are too wide are cut with `…`. A table of over
+  500 rows or 32 columns is shown as plain lines.
+- A line with nothing but `![[embed]]` is opened in place, also `#heading` and
+  `^block`. The depth is at most 4, and a cycle stays a mark.
+- Tab selects a link and Enter follows it, because reading mode has no cursor.
+- What is shown is the text of the buffer, unsaved changes included.
 
-**Ohje** (`Alt-h`, `F1`) on ohjelmaan käännettyä Markdownia, joka näytetään samalla
-asettelulla. F1:n lisäksi tarvitaan `Alt-h`, koska monet päätteet käyttävät F1:n itse.
+**The guide** (`Alt-h`, `F1`) is Markdown compiled into the program and shown with
+the same layout. `Alt-h` is needed besides F1 because many terminals use F1
+themselves.
 
-### 6.2 Vieritys ilman koko dokumentin asettelua
+### 6.2 Scrolling without laying out the whole document
 
-Vierityksen ankkuri on `(looginen rivi, visuaalinen rivi sen sisällä)`. Asettelu
-lasketaan vain näkyville riveille, joten suuren tiedoston muokkaus ei maksa
-kokonaisuudesta. Vierityspalkki on arvio rivinumeroista.
+The scroll anchor is `(logical line, visual row within it)`. Layout is computed only
+for visible lines, so editing a large file does not pay for all of it.
 
-### 6.3 Piirto
+### 6.3 Drawing
 
-dcjsonin rivitiiviste jaetaan paneelikohtaiseksi: jokaisella paneelin rivillä on
-oma FNV-1a-tiiviste ja se piirretään CUP-siirrolla omaan sarakkeeseensa.
-Vieritysalueita (`CSI r`) voi käyttää vain, kun editori on koko leveydellä, koska
-päätteet eivät yleisesti tue vaakasuuntaisia marginaaleja. Toisin kuin dcjsonissa,
-oikea kursori on näkyvissä ja asetetaan ruudun lopuksi.
+The per-row hash of dcjson is split by pane: each row of each pane has its own
+FNV-1a hash and is drawn with a CUP move to its own column. Scroll regions (`CSI r`)
+are not used, because they could work only with the editor at full width: terminals
+do not commonly support horizontal margins. Unlike in dcjson, a real cursor is
+visible and is placed at the end of the frame.
 
 ### 6.4 Unicode
 
-dcjsonin `utf8.c` ei riitä sellaisenaan, koska sen haku taittaa vain ASCII:n.
-Lisätään pieni taittotaulu (Latin, kreikka, kyrillinen), jotta `Ä` löytää `ä`:n,
-sekä NFD→NFC tavallisille latinalaisille yhdistelmille, koska macOS:ltä tulevissa
-tiedostonimissä `ä` voi olla kahtena merkkinä. Kursori liikkuu grafeemeittain:
-yhdistävät merkit ja ZWJ-emojit ovat yksi askel.
+The `utf8.c` of dcjson was not enough as it was, because its search folds only ASCII.
+A small folding table (Latin, Greek, Cyrillic) makes `Ä` find `ä`, and NFD→NFC handles
+common Latin combinations, because in file names from macOS `ä` can be two characters.
+The cursor moves by grapheme cluster: combining marks and ZWJ emoji are one step.
 
-## 7. Tiedon turvallisuus
+## 7. Data safety
 
-Tämä on suunnitelman tärkein luku. Automaattinen tallennus korvaa alkuperäisen
-tiedoston, joten virhe tässä tuhoaa käyttäjän dataa.
+This is the most important chapter. Automatic saving replaces the original file, so
+a mistake here destroys the user's data.
 
-**Tallennus** käynnistyy 1 s ensimmäisen tallentamattoman muutoksen jälkeen, joten
-pitkäkään yhtäjaksoinen kirjoitus ei lykkää sitä. Lisäksi `Ctrl-S`, fokuksen
-menetys ja puskurin vaihto tallentavat heti:
+**A save** starts 1 s after the first unsaved change, so even long continuous typing
+does not postpone it. `Ctrl-S`, losing focus and switching buffers also save at once:
 
-1. `fork()`: lapsi saa puskurin copy-on-write-kopiona ilman erillistä kopiointia.
-2. Lapsi vertaa tiedostoa odotettuun (mtime, ctime, koko, inode ja eron sattuessa
-   tiiviste). Pelkkä `touch` ei siis ole ristiriita.
-3. Lapsi: `O_EXCL`-väliaikaistiedosto samaan kansioon, oikeudet ja xattrit, `write`,
-   `fsync`, **toinen vertailu heti ennen vaihtoa**, `rename`, kansion `fsync`.
-   Uusi tiedosto luodaan `RENAME_NOREPLACE`-lipulla.
-4. Silmukka lukee tuloksen putkesta ja kirjaa tiedoston uuden identiteetin. Putken
-   sulkeutuminen ilman tulosta tarkoittaa, että lapsi kaatui.
+1. `fork()`: the child gets the buffer as a copy-on-write copy with no separate copying.
+2. The child compares the file with what is expected (mtime, ctime, size, inode and,
+   if they differ, the hash). A mere `touch` is therefore not a conflict.
+3. The child: an `O_EXCL` temporary file in the same folder, permissions and xattrs,
+   `write`, `fsync`, **a second comparison right before the swap**, `rename`, `fsync`
+   of the folder. A new file is created with `RENAME_NOREPLACE`.
+4. The loop reads the result from a pipe and records the new identity of the file. If
+   the pipe closes with no result, the child crashed.
 
-**Miksi fork eikä säie:** `fsync` voi kestää kymmeniä millisekunteja eikä sitä voi
-pilkkoa viipaleisiin, joten sitä ei voi tehdä kirjoituksen lomassa. Fork antaa
-muuttumattoman tilannekuvan ilman lukkoja, ja lapsen kaatuminen on vain epäonnistunut
-tallennus. Kerrallaan ajetaan yksi lapsi, ja uusi muutos odottaa sen valmistumista.
+**Why a fork and not a thread:** `fsync` can take tens of milliseconds and cannot be
+sliced, so it cannot be done between keystrokes. A fork gives an immutable snapshot
+with no locks, and a crash of the child is only a failed save. One child runs at a
+time, and a new change waits for it to finish.
 
-| Tilanne | Toiminta |
+| Situation | Action |
 |---|---|
-| Tiedosto muuttui, puskuri puhdas | Lataa uudelleen hiljaa, säilytä kursori |
-| Tiedosto muuttui, puskurissa muutoksia | Automaattitallennus pysähtyy. Valinta: lataa levyltä, pidä omani, tallenna kopioksi `nimi (ristiriita 2026-11-08 2215).md`. `d` näyttää erot ennen valintaa |
-| Tiedosto poistettu, puskuri auki | Puskuri säilyy, tilarivi kertoo, tallennus luo tiedoston vain pyynnöstä |
-| Tallennus epäonnistuu (täysi levy, oikeudet) | Puskuri pysyy likaisena, näkyvä virhe, poistuminen vaatii vahvistuksen |
-| Symlinkki | Kirjoitetaan kohteeseen, linkki säilyy |
-| `st_nlink > 1` tai kansioon ei voi kirjoittaa | `rename` ei käy, joten kirjoitetaan paikalleen. Ei atomista, ja vaatii onnistuneen sessiokopion |
-| Tiedostoon ei ole kirjoitusoikeutta | Avataan vain luku -tilassa, koska `rename` korvaisi sen silti |
-| SIGTERM, SIGHUP tai pääte katoaa | Tallennetaan. Ristiriitatilassa teksti menee kopioon |
+| The file changed, the buffer is clean | Reload silently, keep the cursor |
+| The file changed, the buffer has changes | Autosave stops. Choice: reload, keep mine, save a copy `name (conflict 2026-11-08 2215).md`. `d` shows the differences before choosing |
+| The file was deleted, the buffer is open | The buffer stays, the status row says so, a save recreates the file only on request |
+| A save fails (full disk, permissions) | The buffer stays dirty, the error is visible, quitting needs confirmation |
+| A symbolic link | Written to its target, the link stays |
+| `st_nlink > 1` or the folder is not writable | `rename` cannot be used, so the file is written in place. Not atomic, and needs a successful session backup |
+| No write permission for the file | Opened read-only, because `rename` would replace it anyway |
+| SIGTERM, SIGHUP or the terminal disappears | Saved. In a conflict the text goes to a copy |
 
-**Sessiokopio:** ennen tiedoston ensimmäistä tallennusta istunnossa alkuperäinen
-kopioidaan kansioon `$XDG_STATE_HOME/dcnotes/backup/<vault-tiiviste>/`. Kopiot
-siivotaan 7 päivän jälkeen. Tämä on kevyt vastine Obsidianin tiedostopalautukselle.
+**Session backup:** before the first save of a file in a session the original is
+copied to `$XDG_STATE_HOME/dcnotes/backup/<hash of its folder>/`. Backups are removed
+after 7 days. This is a light counterpart of Obsidian's file recovery.
 
-**Jäljelle jäävä riski:** tarkistuksen ja `rename`:n välissä on lyhyt ikkuna, jossa
-toisen ohjelman kirjoitus voi jäädä alle. POSIX ei tarjoa vertaa-ja-vaihda-operaatiota
-tiedostoille. Sessiokopio ei kata tätä tapausta. Lukkotiedostoa ei käytetä, koska
-Obsidian tai toinen editori ei noudattaisi sitä.
+**The remaining risk:** between the check and the `rename` there is a short window
+in which another program's write can be overwritten. POSIX has no compare-and-swap for
+files. The session backup does not cover this case. A lock file is not used, because
+Obsidian or another editor would not honour it.
 
-### 7.1 Nimeäminen
+### 7.1 Renaming
 
-1. Tallenna avoimet muistiinpanot, jäsennä jokainen lähde uudelleen ja näytä esikatselu:
-   "päivitä 14 linkkiä 9 tiedostossa". Koodilohkot jäävät näin koskematta, ja alias ja
-   `#otsikko` säilyvät.
-2. Kirjoita lähteet yksitellen samalla tallennuksella kuin muokatessa (ristiriidan
-   tarkistus, varmuuskopio, atominen vaihto). Avoimet puskurit muokataan undo-askeleena.
-3. Nimeä tiedosto viimeisenä. Avoin muistiinpano seuraa tiedostoaan.
+1. Save the open notes, parse every source again and show a preview: "Rename and
+   update 14 link(s) in 9 file(s)?". Code blocks are thereby left alone, and aliases
+   and `#heading` are kept.
+2. Write the sources one by one with the same save as when editing (conflict check,
+   backup, atomic swap). Open buffers are edited as one undo step.
+3. Rename the file last. An open note follows its file.
 
-Linkit kirjoitetaan kuten Obsidian kirjoittaa ne (mitattu, luku 12): lyhimmällä nimellä,
-joka vie muistiinpanoon lähteestä katsoen. `.md` poistuu wikilinkeistä ja on aina
-Markdown-linkeissä, suhteellinen polku muuttuu nimeksi, ja välilyönnit koodataan
-muodossa `%20`, mutta tasapainossa olevia sulkeita ei koodata.
+Links are written as Obsidian writes them (measured, chapter 12): with the shortest
+name that reaches the note from the source. `.md` is dropped from wikilinks and always
+present in Markdown links, a relative path becomes a name, and spaces are encoded as
+`%20`, but balanced parentheses are not encoded.
 
-Usean tiedoston muutos ei ole atominen. Jokainen tiedosto on aina ehjä, ja päivittämättä
-jääneet tiedostot listataan. Loput näkyvät rikkinäisinä linkkeinä.
+A change across several files is not atomic. Every file is always whole, and the
+files left un-updated are listed. The rest show up as broken links.
 
-**Poisto** siirtää tiedoston `.trash/`-kansioon vahvistuksen jälkeen ja sulkee puskurin,
-jotta mikään ei tallenna sitä takaisin. Saman niminen saa perään numeron.
+**Deleting** moves the file to the `.trash/` folder after confirmation and closes the
+buffer, so that nothing can save it back. A file of the same name gets a number.
 
-## 8. Haku ja navigointi
+## 8. Search and navigation
 
-* **Pikahaku ja `[[`-täydennys** käyttävät samaa sumeaa osajonovertailua
-  sanarajabonuksilla nimiin, polkuihin ja aliaksiin. Työ on muistissa.
-* **Koko vaultin haku** on taustatyö: tiedostot luetaan uudelleen käytettävään
-  puskuriin, ja `memmem` tai kirjainkoon taittava haku ajetaan viipaleissa. Osumat
-  ilmestyvät sitä mukaa, ja uusi näppäily peruu työn. Nimi-, otsikko- ja
-  tagiosumat tulevat heti indeksistä ja ovat listan alussa.
-* **Muistiinpanon haku** (`Ctrl-F`) korostaa osumat ja näyttää niiden määrän. Molemmat
-  haut ohittavat kirjainkoon ja koostemuodon: `Ä`, `ä` ja hajotettu `ä` ovat sama.
-* **Haussa on yksi polku eikä käänteistä indeksiä.** Muisti pysyy pienenä, ja
-  10 000 tiedostoa (35 MiB) kesti mitattuna 51 ms välimuistista. Jos se ei riitä, lisätään
-  muistiinpanokohtainen trigrammi-Bloom-suodin (luku 13).
-* **Suodattimet:** `tag:`, `path:`, `file:`, `line:` ja lainausmerkit. Regexiä ei ole
-  ensimmäisessä versiossa.
-* **Linkittämättömät maininnat** käyttävät samaa taustatyötä nimellä ja aliaksilla.
-* **Naapurusto** (`Alt-g`): syvyys 1–2 tekstipuuna ← saapuvat, → lähtevät. Voimiin
-  perustuva graafi on päätteen resoluutiolla hyödytön, joten se jää `graph --dot`
-  -viennille Graphvizia varten.
-* **Muut näkymät:** orvot, rikkinäiset linkit, tagit, outline ja tehtävät.
-* **Listanäkymä.** Haku, tagit, outline, naapurusto ja komentopaletti käyttävät samaa
-  koko ikkunan listaa, jonka voi suodattaa kirjoittamalla. Ne eivät ole paneelien
-  osioita, koska pieneen paneeliin mahtuisi vain vähän ja näppäimet pitäisi miettiä
-  jokaiselle erikseen.
+* **The quick switcher and `[[` completion** use the same fuzzy subsequence match with
+  word-boundary bonuses on names, paths and aliases. The work is in memory.
+* **Vault-wide search** is a background job: files are read into a reused buffer, and
+  a case-folding search runs in slices. Results appear as they are found, and the next
+  key press cancels the job. Matches in names come at once from the index and are at
+  the top of the list.
+* **Find in the note** (`Ctrl-F`) highlights the matches and shows their number. Both
+  searches ignore case and composition: `Ä`, `ä` and a decomposed `ä` are the same.
+* **Search has one path and no reverse index.** Memory stays small, and 10,000 files
+  (35 MiB) took 51 ms from the page cache when measured. If that is not enough, a
+  trigram Bloom filter per note can be added (chapter 13).
+* **Filters:** `tag:`, `path:`, `file:`, `line:` and quotation marks. There are no
+  regular expressions.
+* **Unlinked mentions** use the same background job with the name and aliases.
+* **Neighbours** (`Alt-g`): depth 1–2 as a text tree, ← incoming, → outgoing. A
+  force-directed graph is useless at terminal resolution, so that is left to the
+  `graph --dot` export for Graphviz.
+* **Other views:** orphans, broken links, tags, outline and tasks.
+* **List view.** Search, tags, outline, neighbours and the command palette use the same
+  whole-window list, which can be filtered by typing. They are not sections of the
+  panes, because a small pane holds little and each would need its own keys.
 
-## 9. Näppäimet
+## 9. Keys
 
-Päätteessä `Ctrl-Shift-kirjain` ei erotu `Ctrl-kirjain`-yhdistelmästä, ja `Ctrl-M`,
-`Ctrl-I`, `Ctrl-H` ja `Ctrl-[` ovat Enter, Tab, askelpalautin ja Esc. `Ctrl-B` on
-tmuxin etuliite. Siksi kartta poikkeaa Obsidianista. Kaikki on muutettavissa
-asetuksissa, ja komentopaletti löytää kaiken.
+In a terminal `Ctrl-Shift-letter` cannot be told from `Ctrl-letter`, and `Ctrl-M`,
+`Ctrl-I`, `Ctrl-H` and `Ctrl-[` are Enter, Tab, Backspace and Esc. `Ctrl-B` is the tmux
+prefix. So the key map differs from Obsidian's. The keys are fixed, and the command
+palette finds the commands.
 
-| Näppäin | Toiminto | Näppäin | Toiminto |
+| Key | Action | Key | Action |
 |---|---|---|---|
-| `Ctrl-O` | Pikahaku | `Alt-f` | Haku vaultista |
-| `Ctrl-P` | Komentopaletti | `Ctrl-F` | Haku muistiinpanosta |
-| `Ctrl-N` | Uusi muistiinpano | `Alt-d` | Päivän muistiinpano |
-| `Ctrl-]` tai `Alt-Enter` | Seuraa linkkiä | `Alt-←` `Alt-→` | Historia |
-| `Alt-b` | Oikea paneeli | `Alt-t` | Vasen paneeli |
-| `Alt-g` | Naapurusto | `Alt-e` | Lukutila |
-| `Alt-i` `Alt-m` | Kursiivi, lihavointi | `Alt-x` | Tehtävän vaihto |
-| `Ctrl-Z` `Ctrl-Y` | Undo, redo | `Ctrl-Q` | Lopeta |
-| `Alt-p` | Esikatselu / lähdeteksti | `Ctrl-S` | Tallenna heti |
-| `Alt-o` | Outline | `Alt-r` | Nimeä |
-| `Alt-w` | Seuraava ruutu | `Alt-,` `Alt-.` | Ruudun leveys |
-| `Alt-h`, `F1` | Ohje | | |
+| `Ctrl-O` | Quick switcher | `Alt-f` | Search the vault |
+| `Ctrl-P` | Command palette | `Ctrl-F` | Find in the note |
+| `Ctrl-N` | New note | `Alt-d` | Daily note |
+| `Ctrl-]` or `Alt-Enter` | Follow a link | `Alt-←` `Alt-→` | History |
+| `Alt-b` | Right pane | `Alt-t` | Left pane |
+| `Alt-g` | Neighbours | `Alt-e` | Reading mode |
+| `Alt-i` `Alt-m` | Italic, bold | `Alt-x` | Toggle a task |
+| `Ctrl-Z` `Ctrl-Y` | Undo, redo | `Ctrl-Q` | Quit |
+| `Alt-p` | Preview / source | `Ctrl-S` | Save now |
+| `Alt-o` | Outline | `Alt-r` | Rename |
+| `Alt-w` | Next pane | `Alt-,` `Alt-.` | Pane width |
+| `Alt-h`, `F1` | Guide | | |
 
-Leikepöytä kirjoittaa OSC 52:lla (dcjsonin `clip.c`). Liittäminen tulee päätteen
-bracketed pastena ja on yksi undo-askel. OSC 52:n lukua ei käytetä, koska useimmat
-päätteet estävät sen, joten `Ctrl-V` liittää vain sisäisen leikepöydän.
+The clipboard is written with OSC 52 (`clip.c` of dcjson). A paste arrives as the
+terminal's bracketed paste and is one undo step. Reading OSC 52 is not used, because
+most terminals block it, so `Ctrl-V` pastes only the internal clipboard.
 
-## 10. Silmukka ja komentorivi
+## 10. The loop and the command line
 
-`poll()` kuuntelee `signalfd`:tä, näppäimistöä, inotifya ja tallennuslapsen putkea.
-Aikakatkaisu on 0, kun indeksointi tai haku on kesken (viipale ≤ 8 ms kuten
-dcjsonissa), muuten seuraava ajastin (tallennus, indeksi, tilaviesti).
+`poll()` listens to a `signalfd`, the keyboard, inotify and the pipe of the save child.
+The timeout is 0 while indexing or a search is under way (slices of at most 8 ms, as
+in dcjson), otherwise the next timer (save, index, status message).
 
-**Tiedostettu rajoitus:** yksisäikeinen luku jumittaa käyttöliittymän hitaalla
-verkkolevyllä. Viipaleet auttavat, mutta yksittäinen `open()` ei ole keskeytettävissä.
+**A known limitation:** single-threaded reading stalls the interface on a slow network
+drive. Slices help, but a single `open()` cannot be interrupted.
 
-Eräkäyttö on tarkoitettu skripteille ja jakaa saman indeksin:
+Batch use is meant for scripts and shares the same index:
 
 ```
-dcnotes [vault] [muistiinpano]
-dcnotes new "Otsikko" | daily
-dcnotes rename muistiinpano "Uusi nimi"
-dcnotes search "kysely"  [--json]
-dcnotes backlinks muistiinpano  [--json]
+dcnotes [vault] [note]
+dcnotes new "Title" | daily
+dcnotes rename note "New name"
+dcnotes search "query"  [--json]
+dcnotes backlinks note  [--json]
 dcnotes tags | orphans | broken  [--json]
 dcnotes graph --dot
-dcnotes check                      # rikkinäiset linkit ja kaksoisnimet, exit-koodi
+dcnotes check                      # broken links and duplicate names, exit status
 ```
 
-Vault tulee valinnasta `--vault DIR`, muuttujasta `$DCNOTES_VAULT` tai ylöspäin
-hakemalla. Samanniminen tiedosto voittaa komennon, joten `./tags` avaa aina tiedoston.
-Tuloste voi päätyä päätteeseen, joten ohjausmerkit eivät pääse siihen, ja JSON:ssa ne
-koodataan.
+The vault comes from `--vault DIR`, the `$DCNOTES_VAULT` variable, or searching
+upwards. A file of the same name wins over a command, so `./tags` always opens the
+file. Output may end up on a terminal, so control characters are kept out of it, and
+in JSON they are escaped.
 
-**Päivän muistiinpano ja mallit:** `daily-folder`, `daily-format` (strftime),
-`template`. Muuttujat `{{title}}`, `{{date}}`, `{{time}}` ja `{{date:YYYY-MM-DD}}`.
-Malli on pelkkää tekstikorvausta, eikä siinä ole skriptejä.
+**Daily notes and templates:** `daily-folder`, `daily-format` (strftime),
+`daily-template`, `templates-folder`. The variables are `{{title}}`, `{{date}}`,
+`{{time}}` and `{{date:YYYY-MM-DD}}`. A template is plain text substitution with no
+scripting.
 
-## 11. Uhkamalli
+## 11. Threat model
 
-Muistiinpano voi olla ladattu verkosta tai jaettu toiselta. Sen sisältö on
-epäluotettavaa.
+A note may have been downloaded or shared by someone else. Its content is untrusted.
 
-| Uhka | Suoja |
+| Threat | Protection |
 |---|---|
-| Päätteen ohjaussekvenssit | dcjsonin sääntö: vain tulostettava UTF-8, muu näkyy `�`-merkkinä; koskee myös tiedostonimiä |
-| Polun karkaaminen `[a](../../etc/passwd)` | Polku normalisoidaan, ja juuren ylittävä linkki hylätään. Tiedostot luetaan `openat2(RESOLVE_BENEATH \| RESOLVE_NO_SYMLINKS)`-kutsulla. Muokattavaksi avatessa tämä on tarkistus ennen avausta, joten vaultiin kirjoitusoikeuden omaava voi ehtiä väliin |
-| Uusi muistiinpano vihamielisellä nimellä | `..`, piste-alkuiset osat, ohjausmerkit, `\` ja `:` hylätään |
-| Symlinkki vaultin ulkopuolelle | Ei seurata ilman asetusta |
-| Linkki, joka ajaa jotain | `xdg-open` vain vahvistuksen jälkeen, koko osoite näkyvissä, argv ilman kuorta, vain `http`, `https`, `mailto` ja vaultin liitteet |
-| Jäsennysbomba | Rajat: rivin pituus, sisäkkäisyys, upotussyvyys 4, syklintunnistus; `md.c` on lineaarinen |
-| Valtava tiedosto | `max-note`, indeksoija ohittaa rajan ylittävät sisällöt |
-| Vierailta kirjoittajilta tuleva YAML | Vain muutama muoto luetaan, ei yleistä YAML-jäsennintä |
-| Vaultin mukana tuleva asetustiedosto | `<vault>/.dcnotes/config` voi asettaa vain päivän muistiinpanon ja mallien sijainnin. Esimerkiksi `copy-command` ohitetaan, koska se ajaisi komennon |
+| Terminal control sequences | The rule from dcjson: only printable UTF-8, the rest shows as `�`; also for file names |
+| Path escape `[a](../../etc/passwd)` | The path is normalised, and a link above the root leads nowhere. Files are read with `openat2(RESOLVE_BENEATH \| RESOLVE_NO_SYMLINKS)`. When opening for editing this is a check before the open, so someone with write access to the vault could get in between |
+| A new note with a hostile name | `..`, parts starting with a dot, control characters, `\` and `:` are refused |
+| A symbolic link out of the vault | Not followed |
+| A link that runs something | `xdg-open` only after confirmation, with the whole address shown, argv with no shell, only `http`, `https`, `mailto` and attachments in the vault |
+| A parsing bomb | Limits: line length, nesting, embed depth 4, cycle detection; `md.c` is linear |
+| A huge file | The contents of files over the limit are not indexed |
+| YAML from strangers | Only a few forms are read, there is no general YAML parser |
+| A settings file that comes with a vault | `<vault>/.dcnotes/config` can only set where daily notes and templates are. For example `copy-command` is ignored, because it would run a command |
 
-## 12. Testaus
+## 12. Testing
 
-| Testi | Mitä se todistaa |
+| Test | What it shows |
 |---|---|
-| Avaa ja sulje ilman muokkausta | Tiedoston mtime ja tavut eivät muutu |
-| Muokkaus + undo kaikkiin askeliin | Tavut ovat samat kuin alussa, myös CRLF ja virheellinen UTF-8 |
-| Satunnaiset muokkaukset naiivia mallia vasten | `buffer.c`, rivitaulu ja lohkotilat ovat oikein |
-| **Kaaostesti: `kill -9` tallennuslapselle joka vaiheessa** | Tiedosto on aina joko vanha tai uusi kokonaisena |
-| Vikainjektio: `ENOSPC`, `EACCES`, `EIO` | Puskuri säilyy, virhe näkyy |
-| Ristiriitaskenaariot | Ulkoinen kirjoitus ei koskaan jää hiljaa alle |
-| **Nimeäminen oikeaa Obsidiania vasten** (`tests/compat`) | Samat viisi nimeämistä samassa vaultissa molemmilla ohjelmilla. Tulos: 15 tiedostoa tavulleen samat |
-| Nimeämisen viat | Yhden lähteen kirjoitussuojaus, `ENOSPC` tai lapsen kaatuminen: tiedostot pysyvät ehjinä ja epäonnistuneet listataan |
-| **Vertailu oikeaan Obsidianiin** (`tests/compat`) | 75 tiedoston hankala vault avataan oikeassa Obsidianissa erillisellä profiililla, ja sen `metadataCache` verrataan dcnotesin `--dump-links`-tulosteeseen. Tulos: 49 + 26 linkkiä ja 40 tagia, 0 eroa (Obsidian asennettuna Windowsille) |
-| VT-emulaattori dcjsonista | Osittaiset piirrot vastaavat täyttä piirtoa, vihamielinen syöte on harmiton |
-| Fuzzerit (`make fuzz`): `md.c`, frontmatter, `input.c`, koko editoriputki | Ei kaatumisia ASan- ja UBSan-ajoissa. Lisäksi invariantit: piilotus ei riko UTF-8:aa, kartta on järjestyksessä, `md_next_state` vastaa `md_parse`a |
-| Lohkotilat satunnaisilla muokkauksilla | Inkrementaalinen tulos on sama kuin laskettuna alusta |
-| Patologiset rivit raja-arvolla | Jäsennys pysyy lineaarisena (mitattu pahin 64 KiB: alle 3 ms sanitizereilla) |
-| inotify-ylivuoto ja massamuutokset (`git checkout`) | Indeksi päätyy oikeaan tilaan |
-| Lukutila | Taulukot tasan myös leveillä merkeillä, syklit ja syvät upotukset päättyvät, kirjoitus ei pääse muistiinpanoon |
-| `make bench` | Alla olevat luvut oikeasta ohjelmasta pseudopäätteessä |
+| Open and close with no edit | The mtime and bytes of the file do not change |
+| Edit + undo through every step | The bytes are as they were, also CRLF and invalid UTF-8 |
+| Random edits against a naive model | `buffer.c`, the line table and block states are right |
+| **Chaos test: `kill -9` on the save child at every stage** | The file is always entirely old or entirely new |
+| Fault injection: `ENOSPC`, `EACCES`, `EIO` | The buffer is kept, the error is visible |
+| Conflict scenarios | A foreign write is never silently overwritten |
+| **Renaming against a real Obsidian** (`tests/compat`) | The same five renames in the same vault with both programs. Result: 15 files identical byte for byte |
+| Failures during a rename | A write-protected source, `ENOSPC` or a crashing child: files stay whole and the failed ones are listed |
+| **Comparison with a real Obsidian** (`tests/compat`) | An awkward vault of 75 files is opened in a real Obsidian with a separate profile, and its `metadataCache` is compared with the `--dump-links` output of dcnotes. Result: 49 + 26 links and 40 tags, 0 differences (Obsidian installed on Windows) |
+| Runs in a pseudo-terminal | Keys, panes, conflicts, signals and hostile input through the real program |
+| Fuzzers (`make fuzz`): `md.c`, frontmatter, `input.c`, the whole editor pipeline, reading mode, renames | No crashes under ASan and UBSan. Also invariants: hiding does not break UTF-8, the map is in order, `md_next_state` agrees with `md_parse` |
+| Block states under random edits | The incremental result equals one computed from the start |
+| Pathological lines at the limit | Parsing stays linear (measured worst case at 64 KiB: under 4 ms with sanitizers) |
+| Reading mode | Tables align also with wide characters, cycles and deep embeds end, no typing reaches the note |
+| `make bench` | The numbers below, from the real program in a pseudo-terminal |
 
-### Mitattu
+Not tested: a real power failure, inotify overflow and mass changes such as a
+`git checkout` (the code path is the full walk that other tests use).
 
-10 000 muistiinpanoa, 35 MiB, 20 linkkiä ja 22 tagia kussakin, tiedostot välimuistissa.
-i5-10400F, WSL2, ext4, `make bench`. Ikkuna 120×40.
+### Measured
 
-| Mitta | Tulos | Tavoite |
+10,000 notes, 35 MiB, 20 links and 22 tags in each, files in the page cache.
+i5-10400F, WSL2, ext4, `make bench`. Window 120×40.
+
+| Measure | Result | Target |
 |---|---|---|
-| Ensimmäinen ruutu vaultissa | 36 ms | ≈30 ms |
-| Koko vaultin indeksointi | 237 ms | < 500 ms |
-| Uudelleenkäynti, ei muutoksia | 14 ms | – |
-| Muisti | 805 B muistiinpanoa kohden | ≈500 B, ylittyi |
-| Ohjelman koko | 222 KiB | ≈300 KiB |
-| Näppäimestä ruudulle (sis. päätteen) | 0,3–0,8 ms, pahin 1,9 ms | – |
-| Kirjain SSH:n yli | 298 B | ≈ yksi rivi |
-| Nuolinäppäin SSH:n yli | 178 B | – |
-| Takaisinviittaukset | 1,5 ms | ≈ 1 ms |
-| Pikahaku | 1,2 ms | – |
-| Haku koko vaultista | 51 ms | < 300 ms |
-| Haku tagilla | 0,8 ms | – |
-| Tallennuksen fork | 0,17 ms (10 MiB RSS) | < 1 ms |
-| Tallennus kokonaan, `fsync` mukana | 0,5 ms | – |
-| Lepotilan heräämiset | 0 | 0 |
+| First frame in a vault | 36 ms | ≈30 ms |
+| Indexing the whole vault | 237 ms | < 500 ms |
+| Walking again, no changes | 14 ms | – |
+| Memory | 805 B per note | ≈500 B, exceeded |
+| Program size | 222 KiB | ≈300 KiB |
+| Key to screen (terminal included) | 0.3–0.8 ms, worst 1.9 ms | – |
+| A letter over SSH | 298 B | ≈ one row |
+| An arrow key over SSH | 178 B | – |
+| Backlinks | 1.5 ms | ≈ 1 ms |
+| Quick switcher | 1.2 ms | – |
+| Search of the whole vault | 51 ms | < 300 ms |
+| Search by tag | 0.8 ms | – |
+| The fork of a save | 0.17 ms (10 MiB RSS) | < 1 ms |
+| A whole save, `fsync` included | 0.5 ms | – |
+| Wakeups when idle | 0 | 0 |
 
-Muisti ylittyi tavoitteesta, koska testin muistiinpanoissa on paljon linkkejä ja tageja.
-Kylmää levyä ja hidasta verkkolevyä ei ole mitattu.
+The memory target was exceeded because the notes of the test have many links and tags.
+A cold disk and slow network drives have not been measured.
 
-## 13. Toteutusjärjestys
+## 13. Order of work
 
-Rivimäärät ovat karkeita arvioita.
+The line counts are rough estimates.
 
-| Vaihe | Sisältö | Rivit | Valmis, kun |
+| Phase | Contents | Lines | Done when |
 |---|---|---|---|
-| 1 ✓ | Kopioitu pohja, `buffer`, `edit`, `save`, `doc`, raakateksti-editori | 2 500 | Kaaos- ja tavutestit läpi |
-| 2 ✓ | `md.c`, `view`, `layout`, live-esikatselu | 1 800 | Fuzzerit puhtaita, muistiinpano näyttää oikealta |
-| 3 ✓ | `vault`, `index`, `nav`, pikahaku, linkit, takaisinviittaukset, paneelit | 2 000 | Käyttökelpoinen arkikäyttöön |
-| 4 ✓ | Haku (muistiinpano ja vault, kirjainkoon taitto), tagit, outline, naapurusto, päivän muistiinpano, mallit, komentopaletti | 1 200 | Obsidian-vertailu läpi |
-| 5 ✓ | Nimeäminen, poisto, ristiriitanäkymä, eräkäyttö | 1 000 | Nimeämiskorpus läpi |
-| 6 ✓ | Lukutila, taulukot, upotukset, teemat, mittaukset | 800 | Tulokset kirjattu tähän tiedostoon |
+| 1 ✓ | Copied base, `buffer`, `edit`, `save`, `doc`, a raw-text editor | 2,500 | Chaos and byte tests pass |
+| 2 ✓ | `md.c`, `view`, `layout`, live preview | 1,800 | Fuzzers clean, a note looks right |
+| 3 ✓ | `vault`, `index`, `nav`, quick switcher, links, backlinks, panes | 2,000 | Usable for everyday work |
+| 4 ✓ | Search (note and vault, case folding), tags, outline, neighbours, daily note, templates, command palette | 1,200 | The comparison with Obsidian passes |
+| 5 ✓ | Renaming, deleting, the conflict view, batch use | 1,000 | The renaming corpus passes |
+| 6 ✓ | Reading mode, tables, embeds, themes, measurements | 800 | Results recorded in this file |
 
-Tallennus tulee vaiheessa 1 tarkoituksella: kaikki myöhempi käyttö nojaa siihen.
+Saving comes in phase 1 on purpose: all later use rests on it.
 
-**Myöhemmin mahdollista:** riippuva sisennys rivittyville listoille, `follow-symlinks`, roskakorista palauttaminen, levyvälimuisti indeksille, trigrammi-Bloom hakuun,
-otsikoiden taitto, jaettu näkymä, Vim-tila, kitty- tai sixel-kuvat, Landlock
-(vaatii erillisen auki pidettävän apuprosessin `xdg-open`ille, koska rajoitus periytyy).
+**Possible later work:** a hanging indent for wrapped lists, following symbolic links,
+restoring from the trash, a disk cache for the index, a trigram Bloom filter for search,
+folding headings, two notes side by side, Vim mode, kitty or sixel images, Landlock
+(needs a separate helper process kept open for `xdg-open`, because the restriction is
+inherited).
 
-## 14. Riskit
+## 14. Risks
 
-- **Linkkien selvitys:** Obsidianin sääntöä ei ole dokumentoitu, vaan se on päätelty
-  sen omasta välimuistista. Säännöt voivat muuttua Obsidianin mukana, joten
-  `tests/compat` kannattaa ajaa uudelleen uusilla versioilla. Saman pituisissa
-  kaksoisnimissä ohjelmat voivat valita eri tiedoston, koska Obsidianin oma valinta
-  vaihtelee ajosta toiseen. Vertailussa ei ole ollut aliaksia, koska Obsidianin
-  välimuistista ei näe, miten pikahaku niitä käyttää.
-- **Emojien leveys:** päätteet laskevat ZWJ-yhdistelmät eri tavoin, joten kursori voi
-  näyttää siirtyvän väärin yksittäisillä riveillä. Oma leveystaulu ei poista tätä.
-- **Sähkökatkoa ei ole testattu.** Kaaostestit tappavat prosessin joka vaiheessa, mutta
-  `fsync`-järjestyksen kestävyys oikeassa virtakatkossa on päätelty, ei mitattu.
-- **Erittäin pitkä rivi:** asettelu käy näkyvän rivin läpi jokaisessa ruudussa. Mitattuna
-  8 MiB:n rivi vie 65–95 ms ruutua kohden. Tavallisissa muistiinpanoissa rivit ovat
-  lyhyitä, joten tätä ei ole optimoitu.
-- **Fork suuressa vaultissa:** sivutaulujen kopiointi kasvaa muistin mukana. 10 000
-  muistiinpanolla (10 MiB RSS) fork vie 0,17 ms, joten tämä ei ole ongelma vielä
-  kymmenkertaisellakaan koolla.
-- **Editori on iso osa koodia.** Bugit siinä tuhoavat dataa, toisin kuin katselimissa
-  kuten dcjson. Siksi tallennus, undo ja satunnaistestit ovat ensimmäisessä vaiheessa.
-- **Nimi:** "Obsidian" jätetään pois tuotteen nimestä ja markkinoinnista, ja
-  yhteensopivuus mainitaan vain kuvailevasti.
+- **Link resolution:** Obsidian's rule is not documented but worked out from its own
+  cache. The rules may change with Obsidian, so `tests/compat` is worth running again
+  with new versions. For duplicate names of equal length the programs may pick
+  different files, because Obsidian's own choice varies from run to run. Aliases have
+  not been compared, because Obsidian's cache does not show how the quick switcher
+  uses them.
+- **Emoji width:** terminals count ZWJ sequences differently, so the cursor can appear
+  to move wrongly on some lines. A width table of our own does not remove this.
+- **A power failure has not been tested.** The chaos tests kill the process at every
+  stage, but the durability of the `fsync` order in a real power cut is reasoned, not
+  measured.
+- **A very long line:** layout goes through a visible line in every frame. Measured, an
+  8 MiB line takes 65–95 ms per frame. Lines in ordinary notes are short, so this has
+  not been optimised.
+- **Fork in a large vault:** copying page tables grows with memory. With 10,000 notes
+  (10 MiB RSS) the fork takes 0.17 ms, so this is not a problem even at ten times the
+  size.
+- **The editor is a large part of the code.** Bugs in it destroy data, unlike in viewers
+  such as dcjson. That is why saving, undo and random tests are in the first phase.
+- **Name:** "Obsidian" is kept out of the product's name and marketing, and
+  compatibility is mentioned only descriptively.
