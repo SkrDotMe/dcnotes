@@ -11,6 +11,7 @@
 
 #include <stdint.h>
 #include <stdio.h>
+#include <stdlib.h>
 #include <string.h>
 
 enum { K_TEXT, K_DIM, K_BORDER, K_TITLE, K_KEY, K_STR, K_ESC, K_NUM, K_BOOL, K_NULL, K_PUNCT,
@@ -152,12 +153,17 @@ static void build(char *o, size_t cap, const theme_t *th, int m, int s, int hl)
         if (hl)
             snprintf(bg, sizeof bg, ";48;5;%u", (unsigned)th->x256[K_CURBG]);
     } else {
-        snprintf(fg, sizeof fg, "%s", P16[th->p16][KEY[s]]);
+        const char *f = P16[th->p16][KEY[s]];
+        /* grey on the grey of the cursor line would vanish */
+        if (hl && atoi(f) + 10 == atoi(P16[th->p16][K_CURBG]))
+            f = th->p16 == P_LIGHT ? "30" : "37";
+        snprintf(fg, sizeof fg, "%s", f);
         if (hl)
             snprintf(bg, sizeof bg, ";%s", P16[th->p16][K_CURBG]);
     }
     snprintf(o, cap, "\x1b[0;%s%s%sm", attr, fg, bg);
-    snprintf(g_fgonly[s], sizeof g_fgonly[s], "\x1b[%sm", fg);
+    if (!hl)
+        snprintf(g_fgonly[s], sizeof g_fgonly[s], "\x1b[%sm", fg);
 }
 
 const char *theme_fg(int t, int m, int c)
