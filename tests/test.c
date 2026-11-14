@@ -2862,7 +2862,7 @@ static void test_e2e_vault(void)
     pty_clear(&t);
     pty_keys(&t, "\x1b" "f");
     pty_keys(&t, "AINUTLAATUINEN");
-    CHECK(pty_wait(&t, "ainutlaatuinensana", 2000));
+    CHECK(pty_wait(&t, "sana t\xc3\xa4ss\xc3\xa4", 2000)); /* the match itself is marked */
     CHECK(pty_seen(&t, "sub/Hakija"));
     pty_clear(&t);
     pty_keys(&t, "\x1b[B\x1b[B");

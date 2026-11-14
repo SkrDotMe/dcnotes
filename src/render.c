@@ -88,10 +88,49 @@ static void spaces(int n)
 
 enum { X_BOLD = 1, X_ITALIC = 2, X_STRIKE = 4, X_UNDER = 8 };
 
-/* what a byte looks like: a colour slot and text attributes */
-static void style_of(unsigned at, int heading, int *slot, int *x)
+/* the colour of a glyph drawn in place of markup, by its first bytes */
+static int glyph_slot(const char *g)
+{
+    const unsigned char *u = (const unsigned char *)g;
+    if (u[0] == 0xe2) {
+        if (u[1] == 0x80 && u[2] == 0xa2) /* bullet */
+            return C_KEY;
+        if (u[1] == 0x98 && u[2] == 0x90) /* open task */
+            return C_NUM;
+        if (u[1] == 0x98 && u[2] == 0x91) /* done task */
+            return C_GOOD;
+        if (u[1] == 0x96 && u[2] == 0xb8) /* embed */
+            return C_KEY;
+        if (u[1] == 0x94 || u[1] == 0x95) /* box drawing */
+            return C_BORDER;
+        return C_DIM;
+    }
+    switch (u[0]) {
+    case '*':
+    case '>': return C_KEY;
+    case '[':
+    case ']':
+    case 'x': return C_NUM;
+    case '-':
+    case '+':
+    case '|': return C_BORDER;
+    default: return C_DIM;
+    }
+}
+
+/* each heading level has its own colour */
+static const int HEADING[7] = {C_KEY, C_KEY, C_ESC, C_STR, C_NUM, C_BOOL, C_NULL};
+
+/* what a byte looks like: a colour slot and text attributes; g is the text
+ * drawn, for glyphs */
+static void style_of(unsigned at, int heading, const char *g, int *slot, int *x)
 {
     int s = C_TEXT, e = 0;
+    if (at & MD_GLYPH) {
+        *slot = glyph_slot(g);
+        *x = 0;
+        return;
+    }
     if ((at & MD_LINK) && (at & MD_COMMENT) && !(at & MD_MARK)) { /* leads nowhere */
         s = C_DIM;
         e |= X_UNDER;
@@ -110,15 +149,18 @@ static void style_of(unsigned at, int heading, int *slot, int *x)
     } else if (at & MD_TAG)
         s = C_ESC;
     else if (at & MD_HEADING) {
-        s = heading <= 2 ? C_TITLE : C_KEY;
+        s = HEADING[heading >= 0 && heading <= 6 ? heading : 0];
         e |= X_BOLD;
         if (heading == 1)
             e |= X_UNDER;
     } else if (at & MD_DONE) {
         s = C_DIM;
         e |= X_STRIKE;
-    } else if (at & MD_QUOTE)
+    } else if (at & MD_QUOTE) {
         s = C_INFO;
+        e |= X_ITALIC;
+    } else if (at & MD_BOLD)
+        s = C_TITLE;
     if ((at & MD_HIGHLIGHT) && !(at & MD_MARK))
         s = C_MATCH;
     if (!(at & MD_MARK)) {
@@ -159,7 +201,7 @@ static int build_text_row(app_t *a, size_t line_off, size_t from, size_t to)
             break;
         size_t at = line_off + v->map[i];
         int sel = has && at >= sa && at < sc, slot, x;
-        style_of(v->a[i], e->ml.heading, &slot, &x);
+        style_of(v->a[i], e->ml.heading, v->t + i, &slot, &x);
         if (find_at(a, at)) {
             slot = C_MATCH;
             x = 0;
@@ -199,7 +241,7 @@ static int build_read_row(app_t *a, size_t k)
             break;
         size_t at = w->off + i;
         int sel = lnk && at >= lnk->a && at < lnk->b;
-        style_of(r->at[at], w->heading, &slot, &x);
+        style_of(r->at[at], w->heading, t + i, &slot, &x);
         if (slot != cs || x != cx || sel != csel) {
             set_style(a, slot, x, sel);
             cs = slot;
@@ -219,59 +261,129 @@ static int build_read_row(app_t *a, size_t k)
     return col;
 }
 
-static void left_right(app_t *a, int slot, const char *left, const char *right)
+/* The title and status rows are bars: drawn on the cursor-line background
+ * from edge to edge, one piece at a time. */
+typedef struct {
+    app_t *a;
+    int    col;
+} bar_t;
+
+static int bar_end(const bar_t *b, int to) { return to > b->a->cols ? b->a->cols : to; }
+
+static void bar_put(bar_t *b, int slot, const char *s, size_t n, int to)
 {
-    int rw = cells_of(right), room = a->cols - 2 - rw;
-    sgr(a, slot, 0);
-    sb_put(&L, " ", 1);
-    int used = put_safe(a, left, room > 0 ? room - 1 : 0);
-    if (rw && a->cols - 2 - used > rw) {
-        sgr(a, C_DIM, 0);
-        spaces(room - used);
-        put_safe(a, right, rw);
-    }
+    to = bar_end(b, to);
+    if (to <= b->col || !n)
+        return;
+    sgr(b->a, slot, 1);
+    b->col += put_safe_n(b->a, s, n, to - b->col);
+}
+
+static void bar_str(bar_t *b, int slot, const char *s, int to) { bar_put(b, slot, s, strlen(s), to); }
+
+static void bar_fill(bar_t *b, int to)
+{
+    to = bar_end(b, to);
+    if (to <= b->col)
+        return;
+    sgr(b->a, C_TEXT, 1);
+    spaces(to - b->col);
+    b->col = to;
+}
+
+/* a label in reverse colours; without colours it is bold */
+static void bar_chip(bar_t *b, int slot, const char *s)
+{
+    int w = cells_of(s);
+    if (b->col + w > b->a->cols)
+        return;
+    sgr(b->a, slot, 0);
+    sb_str(&L, b->a->color_mode == CM_NONE ? "\x1b[1m" : "\x1b[1;7m");
+    b->col += put_safe(b->a, s, w);
+}
+
+static void bar_done(bar_t *b)
+{
+    bar_fill(b, b->a->cols);
     sb_str(&L, "\x1b[0m");
 }
 
 static void build_title(app_t *a)
 {
     const doc_t *d = a->doc;
-    char left[PATH_MAX + 128], right[64] = "";
+    bar_t b = {a, 0};
     const char *rel = nav_rel(a, d);
-    snprintf(left, sizeof left, "%s%.*s", doc_dirty(d) ? (a->utf8 ? "\xe2\x97\x8f " : "* ") : "", PATH_MAX, rel ? rel : d->path);
-    if (a->read.guide)
-        snprintf(left, sizeof left, "Help");
-    if (a->lw && a->tw) {
-        /* the name of the list above the list; the note above the note */
-        char pane[64], tmp[PATH_MAX + 256];
-        const char *mark = a->pn.focus == FOCUS_LEFT ? (a->utf8 ? "\xe2\x96\xb8 " : "> ") : (a->utf8 ? "\xe2\x97\x86 " : "* ");
-        const char *bar = a->utf8 ? "\xe2\x94\x82" : "|";
-        int k = snprintf(pane, sizeof pane, "%sNotes", mark);
-        int cells = cells_of(pane);
-        (void)k;
-        for (int i = cells; i < a->lw - 2 && k + 1 < (int)sizeof pane; i++)
-            pane[k++] = ' ';
-        pane[k] = '\0';
-        snprintf(tmp, sizeof tmp, "%s%s %s", pane, bar, left);
-        snprintf(left, sizeof left, "%.*s", (int)sizeof left - 1, tmp);
-    } else {
-        char tmp[PATH_MAX + 256];
-        snprintf(tmp, sizeof tmp, "%s%s", a->utf8 ? "\xe2\x97\x86 " : "* ", left);
-        snprintf(left, sizeof left, "%.*s", (int)sizeof left - 1, tmp);
+    const char *path = a->read.guide ? "Help" : rel ? rel : d->path;
+    int split = a->lw && a->tw, links = a->rw && a->tw;
+    int rstart = links ? a->cols - a->rw : a->cols;
+    char info[64] = "";
+    int islot = C_DIM;
+    if (a->v && a->v->scanning) {
+        snprintf(info, sizeof info, "indexing %u", a->v->ix.live);
+        islot = C_INFO;
+    } else if (d->ed.readonly) {
+        snprintf(info, sizeof info, "read-only");
+        islot = C_ALERT;
+    } else if (!links && !a->read.guide) {
+        snprintf(info, sizeof info, "Alt-h help");
     }
-    if (a->v && a->v->scanning)
-        snprintf(right, sizeof right, "indexing %u", a->v->ix.live);
-    else if (d->ed.readonly)
-        snprintf(right, sizeof right, "read-only");
-    else if (a->rw && a->tw) {
-        const char *mark = a->pn.focus == FOCUS_RIGHT ? (a->utf8 ? "\xe2\x96\xb8 " : "> ") : "";
-        int k = snprintf(right, sizeof right, "%s %sLinks", a->utf8 ? "\xe2\x94\x82" : "|", mark);
-        for (int i = cells_of(right); i < a->rw - 1 && k + 1 < (int)sizeof right; i++)
-            right[k++] = ' ';
-        right[k] = '\0';
-    } else if (!a->read.guide)
-        snprintf(right, sizeof right, "Alt-h help");
-    left_right(a, C_TITLE, left, right);
+    const char *bar = a->utf8 ? "\xe2\x94\x82" : "|";
+    bar_fill(&b, 1);
+    if (split) { /* the name of the list above the list */
+        int on = a->pn.focus == FOCUS_LEFT;
+        bar_str(&b, C_KEY, on ? (a->utf8 ? "\xe2\x96\xb8 " : "> ") : (a->utf8 ? "\xe2\x97\x86 " : "* "), a->lw - 1);
+        bar_str(&b, on ? C_TITLE : C_DIM, "Notes", a->lw - 1);
+        bar_fill(&b, a->lw - 1);
+        bar_str(&b, C_BORDER, bar, a->lw);
+        bar_fill(&b, a->lw + 1);
+    } else {
+        bar_str(&b, C_KEY, a->utf8 ? "\xe2\x97\x86 " : "* ", rstart);
+    }
+    /* the note above the note; the information at its right end */
+    int iw = cells_of(info), end = rstart - 1;
+    int pend = iw && end - iw - 2 > b.col + 8 ? end - iw - 2 : end;
+    if (pend == end)
+        iw = 0;
+    if (!a->read.guide && doc_dirty(d))
+        bar_str(&b, C_NUM, a->utf8 ? "\xe2\x97\x8f " : "* ", pend);
+    bar_str(&b, a->pn.focus == FOCUS_TEXT || !split ? C_TITLE : C_DIM, path, pend);
+    if (iw) {
+        bar_fill(&b, end - iw);
+        bar_str(&b, islot, info, end);
+    }
+    if (links) { /* and the links above the links */
+        int on = a->pn.focus == FOCUS_RIGHT;
+        bar_fill(&b, rstart);
+        bar_str(&b, C_BORDER, bar, a->cols);
+        bar_fill(&b, b.col + 1);
+        if (on)
+            bar_str(&b, C_KEY, a->utf8 ? "\xe2\x96\xb8 " : "> ", a->cols);
+        bar_str(&b, on ? C_TITLE : C_DIM, "Links", a->cols);
+    }
+    bar_done(&b);
+}
+
+/* the mode at the left end of the status bar */
+static const char *status_chip(const app_t *a, int *slot)
+{
+    if (a->read.guide)
+        return *slot = C_NUM, " HELP ";
+    if (a->find.on)
+        return *slot = C_ESC, " FIND ";
+    if (a->lv.mode != LV_OFF || a->sw.mode != SW_OFF || a->pn.focus != FOCUS_TEXT)
+        return *slot = C_NULL, " LIST ";
+    if (a->read.on)
+        return *slot = C_GOOD, " READ ";
+    if (!a->doc->ed.preview)
+        return *slot = C_BOOL, " SOURCE ";
+    return *slot = C_KEY, " EDIT ";
+}
+
+/* cells before the message: the chip and a space, if there is room */
+static int status_lead(const app_t *a)
+{
+    int slot;
+    return a->cols >= 40 ? cells_of(status_chip(a, &slot)) + 1 : 1;
 }
 
 static void build_status(app_t *a, size_t line, int col)
@@ -326,12 +438,30 @@ static void build_status(app_t *a, size_t line, int col)
             snprintf(right, sizeof right, "%zu %%", a->read.top + (size_t)app_text_rows(a) >= a->read.nrows ? 100 : (a->read.top + (size_t)app_text_rows(a)) * 100 / a->read.nrows);
     } else if (doc_dirty(d)) {
         snprintf(left, sizeof left, "unsaved");
+        slot = C_NUM;
     } else if (!d->disk.exists) {
         snprintf(left, sizeof left, "new note");
+        slot = C_KEY;
     } else {
         snprintf(left, sizeof left, "saved");
+        slot = C_GOOD;
     }
-    left_right(a, slot, left, right);
+    bar_t b = {a, 0};
+    int lead = status_lead(a);
+    if (lead > 1) {
+        int cs;
+        const char *chip = status_chip(a, &cs);
+        bar_chip(&b, cs, chip);
+    }
+    bar_fill(&b, lead);
+    /* the right end wins: the position is always seen */
+    int rw = cells_of(right), room = a->cols - 1 - rw;
+    bar_str(&b, slot, left, rw ? room - 2 : a->cols - 1);
+    if (rw && room > b.col) {
+        bar_fill(&b, room);
+        bar_str(&b, C_DIM, right, a->cols - 1);
+    }
+    bar_done(&b);
 }
 
 /* A line between the header or footer and the panes, joined to the lines
@@ -351,7 +481,7 @@ static void build_divider(app_t *a, int top)
     for (int c = 0; c < a->cols; c++) {
         if (c == tag) {
             sb_str(&L, a->utf8 ? "\xe2\x94\xa4" : "[");
-            sgr(a, C_DIM, 0);
+            sgr(a, C_KEY, 0);
             sb_str(&L, TAG);
             sgr(a, C_BORDER, 0);
             sb_str(&L, a->utf8 ? "\xe2\x94\x9c" : "]");
@@ -368,19 +498,19 @@ static void build_divider(app_t *a, int top)
 static void build_panel_row(app_t *a, const plist_t *l, int row, int w, int focused, int left)
 {
     size_t i = l->top + (size_t)row;
-    int inner = w - 1;
+    int inner = w - 1, border = focused ? C_KEY : C_BORDER;
     if (!left) {
-        sgr(a, focused ? C_TITLE : C_BORDER, 0);
+        sgr(a, border, 0);
         sb_str(&L, a->utf8 ? "\xe2\x94\x82" : "|");
     }
     int col = 0;
     if (i < l->n) {
         const pitem_t *it = &l->v[i];
-        int hl = focused && i == l->sel, slot = C_TEXT;
+        int hl = focused && i == l->sel, slot = C_TEXT, islot = C_DIM, bold = 0;
         const char *icon = NULL;
         switch (it->kind) {
         case P_DIR:
-            slot = C_INFO;
+            slot = islot = C_NUM;
             icon = it->open ? (a->utf8 ? "\xe2\x96\xbe " : "v ") : (a->utf8 ? "\xe2\x96\xb8 " : "> ");
             break;
         case P_NOTE: icon = a->utf8 ? "\xc2\xb7 " : "- "; break;
@@ -388,15 +518,18 @@ static void build_panel_row(app_t *a, const plist_t *l, int row, int w, int focu
         case P_BACK_NOTE: slot = C_KEY; break;
         case P_BACK_LINE: slot = C_DIM; break;
         case P_OUT: slot = C_KEY; break;
-        case P_OUT_BROKEN: slot = C_DIM; break;
+        case P_OUT_BROKEN: slot = C_ALERT; break;
         default: break;
         }
-        if (left && it->kind == P_NOTE && a->v) {
+        if (left && it->kind == P_NOTE && a->v) { /* the open note */
             const char *rel = nav_rel(a, a->doc);
-            if (rel && it->note != IDX_NONE && !strcmp(rel, idx_path(&a->v->ix, &a->v->ix.notes[it->note])))
-                slot = C_TITLE;
+            if (rel && it->note != IDX_NONE && !strcmp(rel, idx_path(&a->v->ix, &a->v->ix.notes[it->note]))) {
+                slot = islot = C_GOOD;
+                bold = 1;
+                icon = a->utf8 ? "\xe2\x80\xa2 " : "* ";
+            }
         }
-        sgr(a, slot, hl);
+        sgr(a, C_TEXT, hl);
         spaces(1);
         col = 1;
         int ind = it->depth * 2;
@@ -405,9 +538,13 @@ static void build_panel_row(app_t *a, const plist_t *l, int row, int w, int focu
             col += ind;
         }
         if (icon && col + 2 < inner) {
+            sgr(a, islot, hl);
             sb_str(&L, icon);
             col += 2;
         }
+        sgr(a, slot, hl);
+        if (bold)
+            sb_str(&L, "\x1b[1m");
         col += put_safe_n(a, l->text.p ? l->text.p + it->text : "", it->len, inner - col > 0 ? inner - col : 0);
         if (hl) {
             spaces(inner - col);
@@ -417,7 +554,7 @@ static void build_panel_row(app_t *a, const plist_t *l, int row, int w, int focu
     sb_str(&L, "\x1b[0m");
     spaces(inner - col);
     if (left) {
-        sgr(a, focused ? C_TITLE : C_BORDER, 0);
+        sgr(a, border, 0);
         sb_str(&L, a->utf8 ? "\xe2\x94\x82" : "|");
         sb_str(&L, "\x1b[0m");
     }
@@ -425,7 +562,8 @@ static void build_panel_row(app_t *a, const plist_t *l, int row, int w, int focu
 
 /* ---- overlays --------------------------------------------------------- */
 
-static void item_label(const app_t *a, const sw_item_t *it, char *out, size_t cap)
+/* the label of a name; *name is the length of the part before the path */
+static void item_label(const app_t *a, const sw_item_t *it, char *out, size_t cap, size_t *name)
 {
     const index_t *ix = &a->v->ix;
     const note_t *N = &ix->notes[it->note];
@@ -436,18 +574,27 @@ static void item_label(const app_t *a, const sw_item_t *it, char *out, size_t ca
     if (it->alias >= 0) {
         const uint32_t *al = &N->aliases[(size_t)it->alias * 3];
         snprintf(out, cap, "%.*s  (%.*s)", (int)al[1], ix->str + al[0], pn, p);
+        *name = al[1];
     } else {
         snprintf(out, cap, "%.*s", pn, p);
+        *name = strlen(out);
     }
+    if (*name > strlen(out))
+        *name = strlen(out);
 }
 
 static void build_item_row(app_t *a, const sw_item_t *it, int hl)
 {
     char label[PATH_MAX + 1100];
-    item_label(a, it, label, sizeof label);
+    size_t name;
+    item_label(a, it, label, sizeof label, &name);
     sgr(a, C_TEXT, hl);
     sb_put(&L, " ", 1);
-    int c = 1 + put_safe(a, label, a->cols - 2);
+    int c = 1 + put_safe_n(a, label, name, a->cols - 2);
+    if (label[name]) { /* the path of an alias */
+        sgr(a, C_DIM, hl);
+        c += put_safe(a, label + name, a->cols - 1 - c);
+    }
     if (hl)
         spaces(a->cols - c);
     sb_str(&L, "\x1b[0m");
@@ -479,6 +626,38 @@ static const char *lv_title(int mode)
     }
 }
 
+/* text with the words of a search marked */
+static int put_marked(app_t *a, const lv_t *l, const char *s, size_t n, int slot, int hl, int max)
+{
+    unsigned char mark[512] = {0};
+    if (n > sizeof mark)
+        n = sizeof mark;
+    for (int k = 0; k < l->nt; k++) {
+        const term_t *T = &l->t[k];
+        if ((T->kind != T_TEXT && T->kind != T_LINE) || !T->n)
+            continue;
+        size_t p = 0, x, y;
+        while (p < n && utf8_find(s, n, p, T->q, T->n, &x, &y) && y > x) {
+            memset(mark + x, 1, (y < n ? y : n) - x);
+            p = y;
+        }
+    }
+    int col = 0;
+    for (size_t i = 0; i < n;) {
+        size_t j = i;
+        while (j < n && mark[j] == mark[i])
+            j++;
+        sgr(a, mark[i] ? C_MATCH : slot, hl);
+        int c = put_safe_n(a, s + i, j - i, max - col);
+        col += c;
+        if (col >= max)
+            break;
+        i = j;
+    }
+    sgr(a, slot, hl);
+    return col;
+}
+
 static void build_list_row(app_t *a, int k)
 {
     const lv_t *l = &a->lv;
@@ -489,17 +668,15 @@ static void build_list_row(app_t *a, int k)
             snprintf(right, sizeof right, "searching… %zu", l->nvis);
         else if (l->nvis || l->qn)
             snprintf(right, sizeof right, "%zu", l->nvis);
-        int rw = cells_of(right), tw = cells_of(title);
-        sgr(a, C_TITLE, 0);
-        sb_str(&L, title);
-        sgr(a, C_TEXT, 0);
-        int qc = put_safe_n(a, l->q, l->qn, a->cols - tw - rw - 2);
+        int rw = cells_of(right);
+        bar_t b = {a, 0};
+        bar_str(&b, C_TITLE, title, a->cols);
+        bar_put(&b, C_TEXT, l->q, l->qn, a->cols - rw - 2);
         if (rw) {
-            sgr(a, C_DIM, 0);
-            spaces(a->cols - tw - qc - rw - 1);
-            put_safe(a, right, rw);
+            bar_fill(&b, a->cols - rw - 1);
+            bar_str(&b, C_DIM, right, a->cols - 1);
         }
-        sb_str(&L, "\x1b[0m");
+        bar_done(&b);
         return;
     }
     size_t i = l->top + (size_t)k - 1;
@@ -519,12 +696,27 @@ static void build_list_row(app_t *a, int k)
     }
     sgr(a, slot, hl);
     spaces(1);
-    int col = 1, ind = it->depth * 2;
+    int col = 1, ind = it->depth * 2, max = a->cols - 1;
     if (col + ind < a->cols) {
         spaces(ind);
         col += ind;
     }
-    col += put_safe_n(a, l->all.text.p ? l->all.text.p + it->text : "", it->len, a->cols - col - 1);
+    const char *s = l->all.text.p ? l->all.text.p + it->text : "";
+    size_t n = it->len;
+    if (it->kind == P_CMD) { /* the name, then the key in dim */
+        size_t nk = 0;
+        while (nk + 2 < n && memcmp(s + nk, "  (", 3))
+            nk++;
+        if (nk + 2 >= n)
+            nk = n;
+        col += put_safe_n(a, s, nk, max - col);
+        sgr(a, C_DIM, hl);
+        col += put_safe_n(a, s + nk, n - nk, max - col);
+    } else if (it->kind == P_BACK_LINE && (l->mode == LV_SEARCH || l->mode == LV_MENTIONS) && l->nt) {
+        col += put_marked(a, l, s, n, slot, hl, max - col);
+    } else {
+        col += put_safe_n(a, s, n, max - col);
+    }
     if (hl)
         spaces(a->cols - col);
     sb_str(&L, "\x1b[0m");
@@ -563,12 +755,10 @@ static void build_overlay_row(app_t *a, int k)
         build_list_row(a, k);
     } else if (a->sw.mode != SW_OFF) {
         if (k == 0) {
-            const char *label = sw_label(a->sw.mode);
-            sgr(a, C_TITLE, 0);
-            sb_str(&L, label);
-            sgr(a, C_TEXT, 0);
-            put_safe_n(a, a->sw.q, a->sw.qn, a->cols - cells_of(label) - 1);
-            sb_str(&L, "\x1b[0m");
+            bar_t b = {a, 0};
+            bar_str(&b, C_TITLE, sw_label(a->sw.mode), a->cols);
+            bar_put(&b, C_TEXT, a->sw.q, a->sw.qn, a->cols - 1);
+            bar_done(&b);
         } else if (k - 1 < a->sw.n) {
             build_item_row(a, &a->sw.it[k - 1], k - 1 == a->sw.sel);
         }
@@ -731,9 +921,8 @@ void render_frame(app_t *a)
         cy = app_text_top(a);
         want_cursor = 1;
     } else if (a->find.on) {
-        char head[8] = " Find: ";
         L.len = 0;
-        cx = cells_of(head) + put_safe_n(a, a->find.q, a->find.qn, a->cols - 8);
+        cx = status_lead(a) + 6 + put_safe_n(a, a->find.q, a->find.qn, a->cols - 8);
         cy = a->rows - 1;
         want_cursor = 1;
     } else if (a->sw.mode != SW_OFF) {
