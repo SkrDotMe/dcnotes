@@ -96,6 +96,21 @@ typedef struct {
     uint64_t rev;
 } find_t;
 
+/* the Esc menu */
+#define MENU_MAX 32
+
+typedef struct {
+    const char *label;   /* NULL: a line between groups */
+    const char *name;    /* of the key, "" if it has none */
+    int         key, mod, act;
+} mitem_t;
+
+typedef struct {
+    int         on, place, n, sel, top;
+    const char *title;
+    mitem_t     it[MENU_MAX];
+} menu_t;
+
 /* reading mode */
 typedef struct {
     uint32_t off, n;    /* in t and at */
@@ -154,6 +169,8 @@ typedef struct {
     lv_t      lv;
     find_t    find;
     read_t    read;
+    menu_t    menu;
+    int       can_paste;      /* something was copied here */
     int       want_quit;
     int       cols, rows;
     int       theme, color_mode, utf8;

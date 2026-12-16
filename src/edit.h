@@ -81,6 +81,7 @@ void   ed_delete_word_left(ed_t *e);
 void   ed_tab(ed_t *e);
 void   ed_outdent(ed_t *e);
 void   ed_toggle_task(ed_t *e);
+int    ed_task(ed_t *e);               /* the line: 1 an open task, 2 a done one, 0 neither */
 void   ed_format(ed_t *e, const char *mark);  /* "*" or "**" around the selection */
 void   ed_undo(ed_t *e);
 void   ed_redo(ed_t *e);

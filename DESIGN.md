@@ -71,6 +71,7 @@ them from dcmon, because there is no shared library:
 | `doc.c`, `save.c`, `ops.c` | new | One open note; saving; renaming, deleting, trash |
 | `views.c`, `switcher.c`, `panels.c` | new | Search and list views, quick switcher, panes |
 | `read.c`, `guide.c` | new | Reading mode, the guide |
+| `menu.c` | new | The Esc menu |
 | `main.c`, `nav.c`, `batch.c` | new | The loop, buffers and links, command-line use |
 
 **One parser for everything.** The indexer and the drawing code call the same
@@ -384,6 +385,14 @@ In a terminal `Ctrl-Shift-letter` cannot be told from `Ctrl-letter`, and `Ctrl-M
 `Ctrl-I`, `Ctrl-H` and `Ctrl-[` are Enter, Tab, Backspace and Esc. `Ctrl-B` is the tmux
 prefix. So the key map differs from Obsidian's. The keys are fixed, and the command
 palette finds the commands.
+
+**The Esc menu** (`menu.c`) opens anywhere and lists what fits the place. Nearly every
+item is a key event: choosing it closes the menu and the key is handled as if typed, so
+an item cannot drift apart from its shortcut. The second `Esc` is passed on the same way,
+which keeps the old meaning of `Esc` (close, go back) one press further. Other keys close
+the menu and do what they do, so nothing typed is lost. If the place changes while the
+menu is open, for example when a file changes on disk, the menu is built again before
+anything can be chosen from it.
 
 | Key | Action | Key | Action |
 |---|---|---|---|

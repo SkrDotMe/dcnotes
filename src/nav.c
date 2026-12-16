@@ -522,20 +522,28 @@ void nav_follow_target(app_t *a, int kind, const char *t, size_t n, const char *
     }
 }
 
-void nav_follow(app_t *a)
+/* the link the cursor is on, in e->ml, or NULL */
+static const md_ev_t *link_here(ed_t *e)
 {
-    ed_t *e = &a->doc->ed;
     ed_sync_states(e);
     size_t l = buf_line_of(&e->b, e->cur);
     ed_fetch(e, l);
     size_t rel = e->cur - buf_line_start(&e->b, l);
     md_parse(e->s, e->sn, e->b.bs[l], l == 0, &e->ml);
-    const md_ev_t *hit = NULL;
-    for (size_t k = 0; k < e->ml.nev && !hit; k++) {
+    for (size_t k = 0; k < e->ml.nev; k++) {
         const md_ev_t *v = &e->ml.ev[k];
         if (v->kind <= MD_EV_URL && rel >= v->off && rel <= v->off + v->len)
-            hit = v;
+            return v;
     }
+    return NULL;
+}
+
+int nav_on_link(app_t *a) { return link_here(&a->doc->ed) != NULL; }
+
+void nav_follow(app_t *a)
+{
+    ed_t *e = &a->doc->ed;
+    const md_ev_t *hit = link_here(e);
     if (!hit) {
         set_msg(a, "The cursor is not on a link.", 0);
         return;
@@ -829,4 +837,21 @@ int nav_load_last(const app_t *a, char *rel, size_t cap)
     rel[r] = '\0';
     char tmp[PATH_MAX];
     return nav_safe_rel(rel, (size_t)r, tmp, sizeof tmp);
+}
+
+void nav_rename_open(app_t *a)
+{
+    const char *rel = nav_rel(a, a->doc);
+    if (!rel) {
+        set_msg(a, "This needs a vault.", 1);
+        return;
+    }
+    nav_sw_open(a, SW_RENAME);
+    size_t n = strlen(rel);
+    if (n >= 3 && !strcasecmp(rel + n - 3, ".md"))
+        n -= 3;
+    if (n >= sizeof a->sw.q)
+        n = sizeof a->sw.q - 1;
+    memcpy(a->sw.q, rel, n);
+    a->sw.qn = n;
 }

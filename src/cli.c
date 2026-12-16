@@ -44,7 +44,7 @@ const char *cli_usage(void)
            "  search QUERY | backlinks NOTE | tags | orphans | broken\n"
            "  graph --dot | check (exit status 1 if links are broken or names repeat)\n"
            "\n"
-           "Keys:  Alt-h or F1 guide\n"
+           "Keys:  Esc menu of what you can do here   Alt-h or F1 guide\n"
            "       Ctrl-S save now   Ctrl-Q quit   Ctrl-Z undo   Ctrl-Y redo\n"
            "       Ctrl-A all   Ctrl-C copy   Ctrl-X cut   Ctrl-V paste (internal)\n"
            "       Alt-w next pane   Alt-, narrower   Alt-. wider\n"

@@ -2491,6 +2491,13 @@ static void pty_keys(pty_t *t, const char *s)
     pty_drain(t, 60);
 }
 
+/* Esc opens the menu, and another one goes back */
+static void pty_back(pty_t *t)
+{
+    pty_keys(t, "\x1b");
+    pty_keys(t, "\x1b");
+}
+
 static int pty_seen(pty_t *t, const char *s)
 {
     return t->out.p && memmem(t->out.p, t->out.len, s, strlen(s));
@@ -2820,7 +2827,7 @@ static void test_e2e_vault(void)
     pty_keys(&t, CTRL_O);
     pty_keys(&t, "ulk");
     CHECK(pty_wait(&t, "Ulkoa", 2000));
-    pty_keys(&t, "\x1b");
+    pty_back(&t);
     pty_drain(&t, 60);
 
     /* [[ completion writes the link */
@@ -2856,12 +2863,12 @@ static void test_e2e_vault(void)
     CHECK(pty_wait(&t, "1 / 2", 2000));
     pty_keys(&t, "\r");
     CHECK(pty_wait(&t, "2 / 2", 2000));
-    pty_keys(&t, "\x1b");
+    pty_back(&t);
     pty_drain(&t, 60);
     pty_keys(&t, "\x06");
     pty_keys(&t, "p\xc3\xa4\xc3\xa4");
     CHECK(pty_wait(&t, "1 / 1", 2000));
-    pty_keys(&t, "\x1b");
+    pty_back(&t);
     pty_drain(&t, 60);
 
     /* Ctrl-R: one match, then the rest as one undo step */
@@ -2925,7 +2932,7 @@ static void test_e2e_vault(void)
     pty_clear(&t);
     pty_keys(&t, "tag:hakutagi");
     CHECK(pty_wait(&t, "sub/Hakija", 2000));
-    pty_keys(&t, "\x1b");
+    pty_back(&t);
     pty_drain(&t, 60);
 
     /* the command palette finds the tag list */
@@ -2935,7 +2942,7 @@ static void test_e2e_vault(void)
     pty_keys(&t, "tags");
     pty_keys(&t, "\r");
     CHECK(pty_wait(&t, "#hakutagi", 2000));
-    pty_keys(&t, "\x1b");
+    pty_back(&t);
     pty_drain(&t, 60);
 
     /* outline */
@@ -2946,7 +2953,7 @@ static void test_e2e_vault(void)
     pty_clear(&t);
     pty_keys(&t, "\x1b" "o");
     CHECK(pty_wait(&t, "Outline:", 2000));
-    pty_keys(&t, "\x1b");
+    pty_back(&t);
     pty_drain(&t, 60);
 
     /* neighbours of B: A links to it */
@@ -2954,7 +2961,7 @@ static void test_e2e_vault(void)
     pty_keys(&t, "\x1b" "g");
     CHECK(pty_wait(&t, "Neighbours:", 2000));
     CHECK(pty_wait(&t, "\xe2\x86\x90 A", 2000) || pty_wait(&t, "\xe2\x86\x92 A", 500));
-    pty_keys(&t, "\x1b");
+    pty_back(&t);
     pty_drain(&t, 60);
 
     /* a daily note from a template; the folder comes from the vault's config */
@@ -3035,7 +3042,7 @@ static void test_e2e_vault(void)
     pty_keys(&t, "d");
     CHECK(pty_wait(&t, "heidan rivi", 2000));
     CHECK(pty_seen(&t, "ma alku"));
-    pty_keys(&t, "\x1b");
+    pty_back(&t);
     pty_drain(&t, 60);
     pty_keys(&t, "k"); /* mine */
     int kept = 0;
@@ -3070,7 +3077,7 @@ static void test_e2e_vault(void)
     CHECK(pty_wait(&t, "dcnotes guide", 2000));
     pty_keys(&t, "\x1b[200~liitetty2\x1b[201~");
     pty_keys(&t, "abc");
-    pty_keys(&t, "\x1b");
+    pty_back(&t);
     pty_drain(&t, 60);
     pty_keys(&t, "\x1b" "e");
     pty_drain(&t, 1300);
@@ -3079,14 +3086,14 @@ static void test_e2e_vault(void)
     pty_clear(&t);
     pty_keys(&t, "\x1bOP");
     CHECK(pty_wait(&t, "dcnotes guide", 2000));
-    pty_keys(&t, "\x1b");
+    pty_back(&t);
     pty_drain(&t, 60);
     pty_clear(&t);
     pty_keys(&t, "\x10");
     pty_keys(&t, "help");
     pty_keys(&t, "\r");
     CHECK(pty_wait(&t, "dcnotes guide", 2000));
-    pty_keys(&t, "\x1b");
+    pty_back(&t);
     pty_drain(&t, 60);
 
     /* a theme is chosen from a list */
@@ -3095,7 +3102,7 @@ static void test_e2e_vault(void)
     pty_keys(&t, "theme");
     pty_keys(&t, "\r");
     CHECK(pty_wait(&t, "gruvbox", 2000));
-    pty_keys(&t, "\x1b");
+    pty_back(&t);
     pty_drain(&t, 60);
 
     /* A missing note keeps the spelling of its link */
@@ -3109,13 +3116,13 @@ static void test_e2e_vault(void)
     pty_keys(&t, "\x1b" "b");
     pty_drain(&t, 400);
     CHECK(pty_wait(&t, "IsoNimi", 2000));
-    pty_keys(&t, "\x1b");
+    pty_back(&t);
     pty_drain(&t, 60);
 
     /* nothing runs when nothing happens: panels open, then one with a
      * conflict waiting */
     pty_keys(&t, "\x1b" "t");
-    pty_keys(&t, "\x1b");
+    pty_back(&t);
     pty_drain(&t, 600);
     CHECK(idle_wakeups(&t, 1200) == 0);
     pty_keys(&t, "\x1b" "t");
@@ -3138,6 +3145,121 @@ static void test_e2e_vault(void)
     CHECK(pty_wait(&t, "Isot.md", 2000));
     pty_keys(&t, CTRL_Q);
     CHECK(pty_end(&t) == 0);
+#undef V
+}
+
+static int saved_as(pty_t *t, const char *p, const char *s)
+{
+    pty_keys(t, CTRL_S);
+    for (int i = 0; i < 100; i++) {
+        pty_drain(t, 20);
+        if (file_is_s(p, s))
+            return 1;
+    }
+    return 0;
+}
+
+/* the Esc menu: it fits the place, and an item does what its key does */
+static void test_menu(void)
+{
+    if (!g_bin)
+        return;
+    char root[PATH_MAX];
+    make_vault_dir(root, sizeof root, "menu");
+#define V(p) vault_path(root, p)
+    CHECK(mkdir(V(".obsidian"), 0700) == 0);
+    put_text(V("A.md"), "- [ ] asia\n[[Toinen]]\n");
+    put_text(V("Toinen.md"), "toinen teksti\n");
+    pty_t t;
+    pty_start(&t, V("A.md"));
+    CHECK(pty_wait(&t, "Esc menu", 2000));
+    pty_drain(&t, 200);
+
+    /* on a task the first item ticks it */
+    pty_clear(&t);
+    pty_keys(&t, "\x1b");
+    CHECK(pty_wait(&t, "Tick the task off", 2000) && pty_wait(&t, "Search all notes", 2000) && !pty_seen(&t, "Follow the link"));
+    pty_keys(&t, "\r");
+    CHECK(saved_as(&t, V("A.md"), "- [x] asia\n[[Toinen]]\n"));
+
+    /* a second Esc only closes it, and the note comes back from under it */
+    pty_keys(&t, "\x1b");
+    pty_clear(&t);
+    pty_keys(&t, "\x1b");
+    CHECK(pty_wait(&t, "asia", 2000) && !pty_seen(&t, "Untick"));
+    /* what is typed over the menu is not lost */
+    pty_keys(&t, "\x1b");
+    pty_keys(&t, "q");
+    CHECK(saved_as(&t, V("A.md"), "q- [x] asia\n[[Toinen]]\n"));
+    pty_keys(&t, "\x1a");
+
+    /* in the search the items are those of the search */
+    pty_keys(&t, "\x06");
+    pty_keys(&t, "asia");
+    pty_clear(&t);
+    pty_keys(&t, "\x1b");
+    CHECK(pty_wait(&t, "Next match", 2000) && pty_wait(&t, "Replace with...", 2000) && !pty_seen(&t, "Search all notes"));
+    pty_clear(&t);
+    pty_keys(&t, "\r"); /* the first one leaves the search */
+    CHECK(pty_wait(&t, "EDIT", 2000));
+
+    /* a name that is not there can be made from the switcher's menu */
+    pty_keys(&t, CTRL_O);
+    pty_keys(&t, "Kolmas");
+    pty_clear(&t);
+    pty_keys(&t, "\x1b");
+    CHECK(pty_wait(&t, "Create a note with this name", 2000) && !pty_seen(&t, "Open the selected note"));
+    pty_keys(&t, "\x1b[B");
+    pty_keys(&t, "\r");
+    CHECK(pty_wait(&t, "Kolmas.md", 2000) && pty_wait(&t, "new note", 2000));
+    pty_keys(&t, "\x1b[1;3D"); /* Alt-Left: back */
+
+    /* on a link it is followed; the arrows go round over the last item */
+    pty_keys(&t, "\x1b[B");
+    pty_clear(&t);
+    pty_keys(&t, "\x1b");
+    CHECK(pty_wait(&t, "Follow the link", 2000) && pty_wait(&t, "Use the selected note", 2000));
+    pty_keys(&t, "\x1b[A");
+    pty_keys(&t, "\x1b[B");
+    pty_keys(&t, "\r");
+    CHECK(pty_wait(&t, "Toinen.md", 2000) && pty_wait(&t, "toinen teksti", 2000));
+
+    /* a question: the first item is the harmless one */
+    pty_keys(&t, "\x1b" "r");
+    pty_keys(&t, "X");
+    pty_keys(&t, "\r");
+    pty_clear(&t);
+    pty_keys(&t, "\x1b");
+    CHECK(pty_wait(&t, "Yes, rename", 2000));
+    pty_keys(&t, "\r");
+    CHECK(access(V("Toinen.md"), F_OK) == 0 && access(V("ToinenX.md"), F_OK) != 0);
+
+    /* a conflict that comes while the menu is open changes the menu */
+    pty_keys(&t, "\x1b");
+    pty_keys(&t, "\x1b");
+    pty_keys(&t, "z");
+    pty_keys(&t, "\x1b");
+    pty_clear(&t);
+    put_text(V("Toinen.md"), "muualta\n");
+    int conflict = pty_wait(&t, "Keep my version", 3000);
+    if (!conflict) { /* the save was faster than the change: make it again */
+        pty_keys(&t, "\x1b");
+        pty_keys(&t, "z");
+        put_text(V("Toinen.md"), "muualta\n");
+        CHECK(pty_wait(&t, "changed on disk", 3000));
+        pty_keys(&t, "\x1b");
+    }
+    pty_keys(&t, "\x1b[B"); /* the second item takes the version on disk */
+    pty_keys(&t, "\r");
+    pty_drain(&t, 300);
+    CHECK(file_is_s(V("Toinen.md"), "muualta\n"));
+
+    /* the last item quits */
+    pty_keys(&t, "\x1b");
+    pty_keys(&t, "\x1b[F");
+    pty_keys(&t, "\r");
+    CHECK(pty_end(&t) == 0);
+    CHECK(file_is_s(V("Toinen.md"), "muualta\n"));
 #undef V
 }
 
@@ -3258,7 +3380,7 @@ int main(int argc, char **argv)
         {"save chaos", test_save_chaos},     {"document", test_doc},
         {"reading mode", test_read},         {"panes", test_panes},         {"rename and trash", test_rename},   {"batch commands", test_batch},
         {"end to end", test_e2e},            {"end to end, vault", test_e2e_vault},
-        {"home vault", test_home_vault},
+        {"home vault", test_home_vault},       {"menu", test_menu},
     };
     for (size_t i = 0; i < ARRAY_LEN(T); i++) {
         printf("%s\n", T[i].name);

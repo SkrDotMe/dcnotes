@@ -16,6 +16,7 @@ int  nav_create(app_t *a, const char *name, size_t n, const char *sub);
 void nav_back(app_t *a);
 void nav_forward(app_t *a);
 void nav_follow(app_t *a);          /* the link under the cursor */
+int  nav_on_link(app_t *a);         /* is there one? */
 /* kind: 0 a note, 1 an address, 2 an embed */
 void nav_follow_target(app_t *a, int kind, const char *t, size_t n, const char *sub);
 void nav_confirm_yes(app_t *a);     /* the question in a->confirm got a yes */
@@ -49,6 +50,7 @@ void plist_clear(plist_t *l);
 
 /* The quick switcher */
 void nav_sw_open(app_t *a, int mode);
+void nav_rename_open(app_t *a); /* with the present name to edit */
 void nav_sw_refresh(app_t *a);
 
 /* Go to a line of the current note */

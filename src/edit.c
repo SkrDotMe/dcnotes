@@ -749,6 +749,16 @@ void ed_outdent(ed_t *e)
     buf_group_end(&e->b);
 }
 
+int ed_task(ed_t *e)
+{
+    size_t content;
+    char pre[128];
+    ed_fetch(e, line_of_cursor(e));
+    if (!list_prefix(e->s, e->sn, pre, sizeof pre, &content) || content < 4 || e->s[content - 4] != '[' || e->s[content - 2] != ']')
+        return 0;
+    return e->s[content - 3] == ' ' ? 1 : 2;
+}
+
 void ed_toggle_task(ed_t *e)
 {
     size_t l = line_of_cursor(e), st = buf_line_start(&e->b, l), content;

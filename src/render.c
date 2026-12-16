@@ -9,6 +9,7 @@
 #include <string.h>
 
 #include "layout.h"
+#include "menu.h"
 #include "nav.h"
 #include "read.h"
 #include "terminal.h"
@@ -325,7 +326,7 @@ static void build_title(app_t *a)
         snprintf(info, sizeof info, "read-only");
         islot = C_ALERT;
     } else if (!links && !a->read.guide) {
-        snprintf(info, sizeof info, "Alt-h help");
+        snprintf(info, sizeof info, "Esc menu");
     }
     const char *bar = a->utf8 ? "\xe2\x94\x82" : "|";
     bar_fill(&b, 1);
@@ -366,6 +367,8 @@ static void build_title(app_t *a)
 /* the mode at the left end of the status bar */
 static const char *status_chip(const app_t *a, int *slot)
 {
+    if (a->menu.on && !a->find.on)
+        return *slot = C_NULL, " MENU ";
     if (a->read.guide)
         return *slot = C_NUM, " HELP ";
     if (a->find.on)
@@ -460,10 +463,10 @@ static void build_status(app_t *a, size_t line, int col)
         snprintf(left, sizeof left, "%s", a->msg);
         slot = C_ALERT;
     } else if (d->conflict == CONFLICT_CHANGED && !a->conflict_hidden) {
-        snprintf(left, sizeof left, "File changed on disk: r reload, k keep mine, c save a copy, d diff, Esc later");
+        snprintf(left, sizeof left, "File changed on disk: r reload, k keep mine, c save a copy, d diff, Esc menu");
         slot = C_ALERT;
     } else if (d->conflict == CONFLICT_GONE && !a->conflict_hidden) {
-        snprintf(left, sizeof left, "File deleted on disk: s recreate, Esc later");
+        snprintf(left, sizeof left, "File deleted on disk: s recreate, Esc menu");
         slot = C_ALERT;
     } else if (a->msg[0]) {
         snprintf(left, sizeof left, "%s", a->msg);
@@ -477,7 +480,7 @@ static void build_status(app_t *a, size_t line, int col)
     } else if (d->job_on) {
         snprintf(left, sizeof left, "saving");
     } else if (a->read.guide) {
-        snprintf(left, sizeof left, "help: arrows scroll, Esc closes");
+        snprintf(left, sizeof left, "help: arrows scroll, q closes, Esc menu");
         if (a->read.nrows)
             snprintf(right, sizeof right, "%zu %%", a->read.top + (size_t)app_text_rows(a) >= a->read.nrows ? 100 : (a->read.top + (size_t)app_text_rows(a)) * 100 / a->read.nrows);
     } else if (a->read.on) {
@@ -815,6 +818,94 @@ static void build_overlay_row(app_t *a, int k)
     }
 }
 
+/* ---- the Esc menu ----------------------------------------------------- */
+
+static struct { int x, y, w, h; uint64_t hash; } g_box; /* on the screen now; h = 0: none */
+
+static void rule(const app_t *a, int n)
+{
+    for (int i = 0; i < n; i++)
+        sb_str(&L, a->utf8 ? "\xe2\x94\x80" : "-");
+}
+
+/* a border with a text in it, w cells */
+static void menu_edge(app_t *a, int w, const char *l, const char *r, int slot, const char *text)
+{
+    int n = (int)strlen(text);
+    if (n > w - 6)
+        n = w > 6 ? w - 6 : 0;
+    sgr(a, C_KEY, 0);
+    sb_str(&L, a->utf8 ? l : "+");
+    rule(a, 1);
+    sgr(a, slot, 0);
+    sb_put(&L, " ", 1);
+    put_safe_n(a, text, (size_t)n, n);
+    sb_put(&L, " ", 1);
+    sgr(a, C_KEY, 0);
+    rule(a, w - n - 5);
+    sb_str(&L, a->utf8 ? r : "+");
+}
+
+static void menu_item(app_t *a, int i, int w, const char *right)
+{
+    const mitem_t *it = &a->menu.it[i];
+    int hl = i == a->menu.sel, in = w - 2;
+    sgr(a, C_KEY, 0);
+    if (!it->label) {
+        sb_str(&L, a->utf8 ? "\xe2\x94\x9c" : "+");
+        rule(a, in);
+        sb_str(&L, a->utf8 ? "\xe2\x94\xa4" : "+");
+        return;
+    }
+    sb_str(&L, a->utf8 ? "\xe2\x94\x82" : "|");
+    sgr(a, C_KEY, hl);
+    sb_str(&L, !hl ? "   " : a->utf8 ? " \xe2\x96\xb8 " : " > ");
+    sgr(a, hl ? C_TITLE : C_TEXT, hl);
+    int kn = (int)strlen(it->name), col = 3 + put_safe(a, it->label, in - 3);
+    if (in - 1 - kn > col) {
+        spaces(in - 1 - kn - col);
+        sgr(a, C_DIM, hl);
+        sb_str(&L, it->name);
+        col = in - 1;
+    }
+    spaces(in - col);
+    sgr(a, C_KEY, 0);
+    sb_str(&L, right);
+}
+
+/* over the panes; sent again when anything under it was */
+static void draw_menu(app_t *a, int *hidden, int *changed)
+{
+    const menu_t *m = &a->menu;
+    L.len = 0;
+    for (int k = 0; k < g_box.h; k++) {
+        char pos[32];
+        snprintf(pos, sizeof pos, "\x1b[%d;%dH", g_box.y + k + 1, g_box.x + 1);
+        sb_str(&L, pos);
+        if (k == 0) {
+            menu_edge(a, g_box.w, "\xe2\x94\x8c", "\xe2\x94\x90", C_TITLE, m->title);
+        } else if (k == g_box.h - 1) {
+            menu_edge(a, g_box.w, "\xe2\x94\x94", "\xe2\x94\x98", C_DIM, "Enter does it, Esc goes back");
+        } else {
+            const char *right = a->utf8 ? "\xe2\x94\x82" : "|"; /* or that there is more */
+            if (k == 1 && m->top > 0)
+                right = a->utf8 ? "\xe2\x96\xb4" : "^";
+            else if (k == g_box.h - 2 && m->top + g_box.h - 2 < m->n)
+                right = a->utf8 ? "\xe2\x96\xbe" : "v";
+            menu_item(a, m->top + k - 1, g_box.w, right);
+        }
+    }
+    sb_str(&L, "\x1b[0m");
+    uint64_t h = save_hash(SAVE_HASH_INIT, L.p ? L.p : "", L.len);
+    if (!*changed && h == g_box.hash)
+        return;
+    g_box.hash = h;
+    if (!*hidden)
+        ob_str("\x1b[?25l");
+    *hidden = *changed = 1;
+    ob_write(L.p ? L.p : "", L.len);
+}
+
 /* ---- drawing ---------------------------------------------------------- */
 
 /* with last set, the rest of the terminal row is erased first */
@@ -866,6 +957,22 @@ void render_frame(app_t *a)
         g_force = 1;
         g_ov_top = ov_top;
         g_ov_n = ov_n;
+    }
+    int bx = 0, by = 0, bw = 0, bh = 0;
+    menu_box(a, &bx, &by, &bw, &bh);
+    if (bx != g_box.x || by != g_box.y || bw != g_box.w || bh != g_box.h) {
+        for (int y = g_box.y; y < g_box.y + g_box.h && y < a->rows; y++) {
+            char pos[32];
+            int k = snprintf(pos, sizeof pos, "\x1b[%d;1H\x1b[0m\x1b[K", y + 1);
+            ob_write(pos, (size_t)k);
+        }
+        if (g_box.h)
+            g_force = 1;
+        g_box.x = bx;
+        g_box.y = by;
+        g_box.w = bw;
+        g_box.h = bh;
+        g_box.hash = 0;
     }
     if (g_clear) {
         ob_str("\x1b[0m\x1b[2J");
@@ -961,6 +1068,8 @@ void render_frame(app_t *a)
         }
     }
     g_force = 0;
+    if (g_box.h)
+        draw_menu(a, &hidden, &changed);
 
     int cx, want_cursor;
     if (a->lv.mode != LV_OFF && a->sw.mode == SW_OFF) {
@@ -987,6 +1096,8 @@ void render_frame(app_t *a)
     }
     if (cx >= a->cols)
         cx = a->cols - 1;
+    if (g_box.h)
+        want_cursor = 0;
     if (want_cursor) {
         if (changed || cx != g_cx || cy != g_cy || !g_shown) {
             char pos[48];
