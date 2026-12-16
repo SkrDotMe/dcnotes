@@ -19,6 +19,7 @@
 #include "app.h"
 #include "batch.h"
 #include "input.h"
+#include "menu.h"
 #include "nav.h"
 #include "read.h"
 #include "render.h"
@@ -64,6 +65,7 @@ static void copy_selection(void)
     free(g_clip);
     g_clip = p;
     g_clip_n = n;
+    A.can_paste = 1;
     char msg[256];
     text_t t = {p, n};
     int r = clip_copy(&A.clip, gen_text, &t, "selection", msg, sizeof msg);
@@ -356,27 +358,13 @@ static int comp_key(const kev_t *k)
     }
 }
 
-static void start_rename(void)
-{
-    const char *rel = nav_rel(&A, A.doc);
-    if (!rel) {
-        set_msg(&A, "This needs a vault.", 1);
-        return;
-    }
-    nav_sw_open(&A, SW_RENAME);
-    size_t n = strlen(rel);
-    if (n >= 3 && !strcasecmp(rel + n - 3, ".md"))
-        n -= 3;
-    if (n >= sizeof A.sw.q)
-        n = sizeof A.sw.q - 1;
-    memcpy(A.sw.q, rel, n);
-    A.sw.qn = n;
-}
+static void dispatch(const kev_t *k);
 
 static void handle_key(const kev_t *k)
 {
     doc_t *d = A.doc;
     if (k->key == KEY_PASTE_BEGIN) {
+        A.menu.on = 0;
         g_paste = 1;
         g_paste_cr = 0;
         return;
@@ -410,6 +398,21 @@ static void handle_key(const kev_t *k)
         return;
     if (k->key != 17)
         g_quit_armed = 0;
+    kev_t out;
+    if (A.menu.on) {
+        if (menu_key(&A, k, &out))
+            dispatch(&out);
+        return;
+    }
+    if (k->key == KEY_ESC && menu_open(&A))
+        return;
+    dispatch(k);
+}
+
+/* a key, typed or chosen from the menu, goes to what is in front */
+static void dispatch(const kev_t *k)
+{
+    doc_t *d = A.doc;
     if (k->key == 17 && !k->mod) {
         do_quit();
         return;
@@ -461,7 +464,7 @@ static void handle_key(const kev_t *k)
         nav_comp_update(&A);
         return;
     }
-    if (A.pn.focus != FOCUS_TEXT && !(k->mod & MOD_ALT) && k->key != 16 && k->key != 15) {
+    if (A.pn.focus != FOCUS_TEXT && !(k->mod & MOD_ALT) && k->key != 16 && k->key != 15 && k->key != 14) {
         panels_key(&A, k->key);
         return;
     }
@@ -486,7 +489,7 @@ static void handle_key(const kev_t *k)
         case 'g': views_open(&A, LV_NEIGHBOURS); return;
         case 'o': views_open(&A, LV_OUTLINE); return;
         case 'd': views_daily(&A); return;
-        case 'r': start_rename(); return;
+        case 'r': nav_rename_open(&A); return;
         default: break;
         }
     }
@@ -813,6 +816,7 @@ static int run(void)
         if (dirty) {
             if (A.follow)
                 ed_follow(&A.doc->ed, app_text_rows(&A));
+            menu_sync(&A);
             render_frame(&A);
         }
     }

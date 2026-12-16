@@ -2,7 +2,7 @@
 
 A light Markdown notes tool for the Linux terminal. A vault is a plain folder of Markdown files, and the same folder also works in Obsidian: `[[links]]`, backlinks, tags, search and live preview, without plugins.
 
-The program is a C binary of about 222 KiB that needs only libc. It also works over SSH.
+The program is a C binary of about 254 KiB that needs only libc. It also works over SSH.
 
 ```bash
 make
@@ -41,6 +41,8 @@ Saving is automatic, within a second of a change.
 In a vault the screen is divided into panes: the note list on the left and the note beside it. `Alt-b` opens a third pane for links. Under 120 columns one side pane shows at a time, and under 80 columns a side pane fills the window when you move to it.
 
 ## Keys
+
+**`Esc` opens a menu anywhere.** It lists what you can do in that place, with the shortcuts: on a link it offers to follow it, on a task to tick it off, in a search to go to the next match. Choose with the arrows and press `Enter`, or click. A second `Esc` goes back: it closes the search, list or pane that you were in.
 
 | Key | Action | Key | Action |
 | --- | --- | --- | --- |

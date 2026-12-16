@@ -934,7 +934,7 @@ static void run_command(app_t *a, int id)
     case CMD_HELP: guide_toggle(a); break;
     case CMD_READ: read_toggle(a); break;
     case CMD_THEME: views_open(a, LV_THEMES); break;
-    case CMD_RENAME: nav_sw_open(a, SW_RENAME); break;
+    case CMD_RENAME: nav_rename_open(a); break;
     case CMD_DELETE: nav_ask_delete(a); break;
     case CMD_UNSAVED: views_open(a, LV_UNSAVED); break;
     default: break;

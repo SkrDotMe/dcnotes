@@ -10,7 +10,9 @@ const char *guide_text(void)
     static const char *const PART[] = {
         "# dcnotes guide\n"
         "\n"
-        "Arrows and PgUp/PgDn scroll this guide. Esc closes it.\n"
+        "Arrows and PgUp/PgDn scroll this guide, and `q` closes it.\n"
+        "\n"
+        "**You need to remember one key: Esc.** Anywhere in the program it opens a menu of what you can do right there. Choose with the arrows and press `Enter`. Esc again goes back. The menu also shows the shortcut of each action.\n"
         "\n"
         "dcnotes works on plain Markdown files in a folder called a vault. The same folder also works in Obsidian. You never have to save: changes reach the disk within a second.\n"
         "\n",
@@ -18,6 +20,7 @@ const char *guide_text(void)
         "\n"
         "| Key | Action |\n"
         "|---|---|\n"
+        "| Esc | Menu of what you can do here |\n"
         "| `Ctrl-O` | Open a note by name |\n"
         "| `Ctrl-N` | New note |\n"
         "| `Alt-d` | Daily note |\n"
@@ -61,7 +64,7 @@ const char *guide_text(void)
         "\n",
         "## Links\n"
         "\n"
-        "Type `[[` to get a list of notes. `Enter` or `Tab` accepts, Esc closes the list.\n"
+        "Type `[[` to get a list of notes. `Enter` or `Tab` accepts, Esc twice closes the list.\n"
         "\n"
         "| Type | Meaning |\n"
         "|---|---|\n"
@@ -89,7 +92,7 @@ const char *guide_text(void)
         "|---|---|\n"
         "| `Alt-w` | Next pane |\n"
         "| `Tab` | In a list: next pane |\n"
-        "| Esc | From a list back to the text |\n"
+        "| Esc twice | From a list back to the text |\n"
         "| `Enter` | Open the selected item |\n"
         "| `Alt-,`, `Alt-.` | Narrower, wider pane |\n"
         "\n"
@@ -97,7 +100,7 @@ const char *guide_text(void)
         "\n",
         "## Search\n"
         "\n"
-        "`Ctrl-F` finds in this note. `Enter` or the down arrow goes to the next match, the up arrow to the previous one, Esc stops.\n"
+        "`Ctrl-F` finds in this note. `Enter` or the down arrow goes to the next match, the up arrow to the previous one, Esc twice stops.\n"
         "\n"
         "`Ctrl-R` finds and replaces. `Tab` moves between the two fields.\n"
         "\n"
@@ -131,7 +134,7 @@ const char *guide_text(void)
         "\n",
         "## Reading mode\n"
         "\n"
-        "`Alt-e` shows the note finished: tables aligned and embeds open. In reading mode the text cannot change by accident. `Tab` selects a link and `Enter` follows it. `Alt-e` or Esc returns to editing.\n"
+        "`Alt-e` shows the note finished: tables aligned and embeds open. In reading mode the text cannot change by accident. `Tab` selects a link and `Enter` follows it. `Alt-e` returns to editing.\n"
         "\n",
         "## Renaming and deleting\n"
         "\n"
@@ -149,7 +152,7 @@ const char *guide_text(void)
         "| `r` | Take the disk version (undo brings yours back) |\n"
         "| `k` | Write your version over the one on disk |\n"
         "| `c` | Save your version as a copy and go on there |\n"
-        "| Esc | Decide later, saving waits |\n"
+        "| Esc | These in a menu, or decide later |\n"
         "\n",
         "## Settings\n"
         "\n"
