@@ -20,6 +20,8 @@ const char *cli_usage(void)
            "       dcnotes [--vault DIR] [--json] COMMAND ...\n"
            "\n"
            "A light Markdown notes editor for the terminal.  Saves automatically.\n"
+           "Without arguments: the vault you are in, or else the default vault,\n"
+           "~/.local/share/dcnotes (the setting 'vault = DIR' changes it).\n"
            "\n"
            "Options:\n"
            "  --theme NAME       colour theme\n"
@@ -48,8 +50,8 @@ const char *cli_usage(void)
            "       Alt-w next pane   Alt-, narrower   Alt-. wider\n"
            "       Ctrl-O open note   Ctrl-N new note   Ctrl-] or Alt-Enter follow link\n"
            "       Alt-Left / Alt-Right history   Alt-t files   Alt-b links\n"
-           "       Ctrl-P commands   Ctrl-F find   Alt-f search vault   Alt-o outline\n"
-           "       Alt-g neighbours   Alt-d daily note   Alt-r rename   Alt-e read\n"
+           "       Ctrl-P commands   Ctrl-F find   Ctrl-R replace   Alt-f search vault\n"
+           "       Alt-o outline   Alt-g neighbours   Alt-d daily note   Alt-r rename   Alt-e read\n"
            "       Alt-x task   Alt-i italic   Alt-m bold   Tab / Shift-Tab indent\n";
 }
 

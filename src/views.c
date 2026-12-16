@@ -773,7 +773,7 @@ static void build_near(app_t *a)
     free(seen);
 }
 
-enum { CMD_FIND, CMD_SEARCH, CMD_OPEN, CMD_NEW, CMD_DAILY, CMD_OUTLINE, CMD_NEAR, CMD_TAGS, CMD_ORPHANS, CMD_BROKEN,
+enum { CMD_FIND, CMD_REPLACE, CMD_SEARCH, CMD_OPEN, CMD_NEW, CMD_DAILY, CMD_OUTLINE, CMD_NEAR, CMD_TAGS, CMD_ORPHANS, CMD_BROKEN,
        CMD_TASKS, CMD_MENTIONS, CMD_TEMPLATE, CMD_FILES, CMD_LINKS, CMD_PREVIEW, CMD_SAVE, CMD_QUIT, CMD_RENAME, CMD_DELETE, CMD_UNSAVED, CMD_READ, CMD_THEME, CMD_HELP };
 
 static const struct {
@@ -785,6 +785,7 @@ static const struct {
     {CMD_NEW, "New note  (Ctrl-N)"},
     {CMD_DAILY, "Daily note  (Alt-d)"},
     {CMD_FIND, "Find in note  (Ctrl-F)"},
+    {CMD_REPLACE, "Replace in note  (Ctrl-R)"},
     {CMD_SEARCH, "Search vault  (Alt-f)"},
     {CMD_OUTLINE, "Outline  (Alt-o)"},
     {CMD_NEAR, "Neighbours  (Alt-g)"},
@@ -905,6 +906,7 @@ static void run_command(app_t *a, int id)
 {
     switch (id) {
     case CMD_FIND: find_open(a); break;
+    case CMD_REPLACE: find_replace_open(a); break;
     case CMD_SEARCH: views_open(a, LV_SEARCH); break;
     case CMD_OPEN: nav_sw_open(a, SW_OPEN); break;
     case CMD_NEW: nav_sw_open(a, SW_NEW); break;
@@ -1280,6 +1282,7 @@ void find_open(app_t *a)
     ed_t *e = &a->doc->ed;
     a->comp.on = 0;
     f->on = 1;
+    f->rep = f->in_rep = 0;
     f->orig = ed_sel_range(e, &x, &y) ? x : e->cur;
     f->qn = 0;
     f->nm = 0;
@@ -1292,12 +1295,132 @@ void find_open(app_t *a)
     }
 }
 
+void find_replace_open(app_t *a)
+{
+    find_open(a);
+    a->find.rep = 1;
+    a->find.in_rep = a->find.qn > 0; /* a selection is already the query */
+}
+
+static int find_writable(app_t *a)
+{
+    if (!a->doc->ed.readonly)
+        return 1;
+    a->find.on = 0;
+    set_msg(a, "This note is read-only.", 1);
+    return 0;
+}
+
+/* the current match becomes the replacement; on to the next one */
+static void replace_one(app_t *a)
+{
+    find_t *f = &a->find;
+    ed_t *e = &a->doc->ed;
+    if (!f->nm || !find_writable(a))
+        return;
+    size_t x = f->m[f->idx * 2], y = f->m[f->idx * 2 + 1];
+    ed_replace_range(e, x, y - x, f->r, f->rn, x + f->rn);
+    f->orig = x + f->rn; /* not into what was just written */
+    find_compute(a);
+    find_from_origin(f);
+    find_show(a);
+}
+
+/* every match, as one undo step; the search closes and tells how many */
+static void replace_all(app_t *a)
+{
+    find_t *f = &a->find;
+    ed_t *e = &a->doc->ed;
+    if (!f->qn || !find_writable(a))
+        return;
+    size_t *m = NULL, nm = 0, cap = 0, n = buf_len(&e->b), p = 0, x, y;
+    const char *t = buf_linear(&e->b);
+    while (utf8_find(t, n, p, f->q, f->qn, &x, &y) && y > x) {
+        if (nm * 2 + 2 > cap) {
+            size_t nc = cap ? cap * 2 : 256, *nmv = realloc(m, nc * sizeof *m);
+            if (!nmv) {
+                free(m);
+                set_msg(a, "Out of memory: nothing was replaced.", 1);
+                return;
+            }
+            m = nmv;
+            cap = nc;
+        }
+        m[nm * 2] = x;
+        m[nm * 2 + 1] = y;
+        nm++;
+        p = y;
+    }
+    if (nm) {
+        buf_group_begin(&e->b);
+        for (size_t i = nm; i-- > 0;) /* from the end: the earlier offsets hold */
+            ed_patch(e, m[i * 2], m[i * 2 + 1] - m[i * 2], f->r, f->rn);
+        buf_group_end(&e->b);
+        ed_set_cursor(e, m[0] + f->rn, 0);
+    }
+    free(m);
+    f->on = 0;
+    a->follow = 1;
+    char msg[64];
+    snprintf(msg, sizeof msg, nm == 1 ? "Replaced 1 match." : "Replaced %zu matches.", nm);
+    set_msg(a, msg, 0);
+}
+
+/* typing into the replace field */
+static void rep_key(find_t *f, int key, int mod)
+{
+    if (key == KEY_BS) {
+        if (!f->rn)
+            return;
+        f->rn--;
+        while (f->rn && (f->r[f->rn] & 0xc0) == 0x80)
+            f->rn--;
+    } else if (key == 21) { /* Ctrl-U */
+        f->rn = 0;
+    } else if (key >= 0x20 && key < 0x110000 && key != 0x7f && !mod) {
+        char u[4];
+        size_t n = utf8_encode((uint32_t)key, u);
+        if (f->rn + n < sizeof f->r) {
+            memcpy(f->r + f->rn, u, n);
+            f->rn += n;
+        }
+    }
+}
+
 void find_key(app_t *a, int key, int mod)
 {
     find_t *f = &a->find;
     ed_t *e = &a->doc->ed;
     if (f->rev != e->b.rev)
         find_compute(a);
+    if ((key == 9 && !mod) || key == KEY_BTAB) { /* Tab: between the two fields */
+        f->in_rep = f->rep ? !f->in_rep : 1;
+        f->rep = 1;
+        return;
+    }
+    if (key == 18 && !mod) { /* Ctrl-R */
+        f->rep = f->in_rep = 1;
+        return;
+    }
+    if (key == 26 && !mod) { /* Ctrl-Z: a replacement taken back */
+        ed_undo(e);
+        find_compute(a);
+        find_from_origin(f);
+        find_show(a);
+        return;
+    }
+    if (f->rep && key == 1 && !mod) { /* Ctrl-A */
+        replace_all(a);
+        return;
+    }
+    if (f->in_rep && key == KEY_ENTER) {
+        replace_one(a);
+        return;
+    }
+    if (f->in_rep && (key == KEY_BS || key == 21 || (key >= 0x20 && key < 0x110000 && key != 0x7f && !mod))) {
+        rep_key(f, key, mod);
+        return;
+    }
     switch (key) {
     case KEY_ESC: {
         size_t x, y;

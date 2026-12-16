@@ -40,6 +40,7 @@ typedef struct {
     save_res_t res;
 } save_job_t;
 
+int      save_mkdirs(char *p); /* mkdir -p, for the user only; 0 or -1 */
 uint64_t save_hash(uint64_t h, const char *p, size_t n); /* start with SAVE_HASH_INIT */
 #define SAVE_HASH_INIT 0xcbf29ce484222325ULL
 

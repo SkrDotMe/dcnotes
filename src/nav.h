@@ -66,6 +66,7 @@ void views_report(app_t *a, const char *lines, size_t n);
 void views_free(app_t *a);
 
 void find_open(app_t *a);
+void find_replace_open(app_t *a); /* find with the replace field */
 void find_key(app_t *a, int key, int mod);
 int  find_at(const app_t *a, size_t off);      /* inside a match? */
 

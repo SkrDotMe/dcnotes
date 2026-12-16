@@ -22,10 +22,19 @@ Building needs gcc and make. The program runs on Linux only.
 ```bash
 dcnotes ~/notes        # opens the vault, with the last note you edited
 dcnotes memo.md        # opens a file; if it is in a vault, the vault comes along
-dcnotes                # looks for a vault from the current folder upwards
+dcnotes                # opens your vault, from any folder
 ```
 
-A vault is recognised by a `.obsidian` or `.dcnotes` folder. Without an argument, the `$DCNOTES_VAULT` variable and the `vault` setting are also tried. Any folder works as a vault when given as an argument.
+A vault is recognised by a `.obsidian` or `.dcnotes` folder. Any folder works as a vault when given as an argument.
+
+Without an argument, `dcnotes` opens the first of these:
+
+1. the folder in the `$DCNOTES_VAULT` variable
+2. the vault that the current folder is in
+3. the `vault` setting
+4. `~/.local/share/dcnotes` (or `$XDG_DATA_HOME/dcnotes`), which is made on first use
+
+If the variable or the setting names a folder that is not there, the program says so and does not open another vault.
 
 Saving is automatic, within a second of a change.
 
@@ -36,7 +45,7 @@ In a vault the screen is divided into panes: the note list on the left and the n
 | Key | Action | Key | Action |
 | --- | --- | --- | --- |
 | `Alt-h` or `F1` | Guide inside the program | `Ctrl-P` | Command palette |
-| `Ctrl-O` | Open a note | | |
+| `Ctrl-O` | Open a note | `Ctrl-R` | Find and replace |
 | `Ctrl-N` | New note | `Alt-d` | Daily note |
 | `Ctrl-]` or `Alt-Enter` | Follow a link | `Alt-←` `Alt-→` | History |
 | `Ctrl-F` | Find in the note | `Alt-f` | Search the vault |
@@ -54,13 +63,15 @@ In a vault the screen is divided into panes: the note list on the left and the n
 
 Copying also works over SSH (OSC 52, if the terminal allows it). Text from elsewhere is pasted with the terminal's own paste.
 
+In find and replace, `Tab` moves between the fields, `Enter` replaces one match and `Ctrl-A` all of them, as one undo step.
+
 Vault search understands `tag:topic`, `path:folder`, `file:name`, `line:word` and `"two words"`. It ignores case.
 
 In reading mode `Tab` selects a link, `Enter` follows it, and `Alt-e` returns to editing.
 
 ## Commands
 
-For scripts, with no terminal needed. The vault comes from `--vault`, the `$DCNOTES_VAULT` variable, or the current folder upwards.
+For scripts, with no terminal needed. The vault comes from `--vault`, or is found as above. Only `new` and `daily` make the default vault if it does not exist.
 
 ```bash
 dcnotes search "query"             # path:line: text
@@ -90,7 +101,7 @@ The file `~/.config/dcnotes/config`, with lines of the form `key = value`:
 | `mouse` | `off` leaves the mouse to the terminal | on |
 | `file-panel` | `off` hides the note list | on |
 | `left-width`, `right-width` | Widths of the side panes | `28`, `34` |
-| `vault` | Default vault | – |
+| `vault` | Default vault, for example `~/notes` | `~/.local/share/dcnotes` |
 | `clipboard` | `auto`, `osc52`, `tmux`, `screen`, `command`, `file` | `auto` |
 | `copy-command` | Copy command for the `command` mode | – |
 | `clip-max` | Larger copies (bytes) go to a file | `1048576` |

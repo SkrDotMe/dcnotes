@@ -499,10 +499,13 @@ static void handle_key(const kev_t *k)
             nav_sw_open(&A, SW_NEW);
             return;
         }
-        if (k->key == 6) { /* Ctrl-F */
+        if (k->key == 6 || k->key == 18) { /* Ctrl-F, Ctrl-R */
             if (A.read.on)
                 read_toggle(&A); /* finding happens in the text */
-            find_open(&A);
+            if (k->key == 6)
+                find_open(&A);
+            else
+                find_replace_open(&A);
             return;
         }
         if (k->key == 16) { /* Ctrl-P */
@@ -875,8 +878,68 @@ static int abs_file(const char *path, char *out, size_t cap)
     return (size_t)snprintf(out, cap, "%s/%s", real, base) < cap ? 0 : -1;
 }
 
+/* The vault setting; ~/ is the home folder.  1 = found, 0 = not set.  A vault
+ * that is set but missing is an error (-1): the notes must not quietly go
+ * somewhere else because a disk is not mounted. */
+static int config_vault(char *root, char *err, size_t cap)
+{
+    const char *v = A.cfg.vault, *h = getenv("HOME");
+    char p[PATH_MAX];
+    if (!v[0])
+        return 0;
+    if (v[0] == '~' && (v[1] == '/' || !v[1]) && h && h[0] == '/')
+        snprintf(p, sizeof p, "%.3000s%s", h, v + 1);
+    else
+        snprintf(p, sizeof p, "%s", v);
+    if (realpath(p, root) && is_dir(root))
+        return 1;
+    root[0] = '\0';
+    snprintf(err, cap, "the vault in the settings is not there: %.200s", v);
+    return -1;
+}
+
+/* The vault in the home folder, for when there is no other.  It is not
+ * ~/.dcnotes: that name would mark the whole home folder as a vault.
+ * 1 = found, 2 = made now, 0 = not there, -1 = cannot be made. */
+static int home_vault(char *root, int make, char *err, size_t cap)
+{
+    const char *x = getenv("XDG_DATA_HOME"), *h = getenv("HOME");
+    char p[PATH_MAX];
+    root[0] = '\0';
+    if (x && x[0] == '/')
+        snprintf(p, sizeof p, "%.4000s/dcnotes", x);
+    else if (h && h[0] == '/')
+        snprintf(p, sizeof p, "%.4000s/.local/share/dcnotes", h);
+    else {
+        snprintf(err, cap, "no vault found, and HOME is not set");
+        return make ? -1 : 0;
+    }
+    int made = 0;
+    if (make && !is_dir(p)) {
+        if (save_mkdirs(p) != 0) {
+            snprintf(err, cap, "cannot make the vault %.200s: %s", p, strerror(errno));
+            return -1;
+        }
+        made = 1;
+    }
+    if (is_dir(p) && realpath(p, root))
+        return 1 + made;
+    root[0] = '\0';
+    if (make)
+        snprintf(err, cap, "cannot open the vault %.200s", p);
+    return make ? -1 : 0;
+}
+
+/* is the file somewhere under dir? */
+static int is_under(const char *file, const char *dir)
+{
+    size_t n = strlen(dir);
+    return n && !strncmp(file, dir, n) && file[n] == '/';
+}
+
 static int start_up(char *err, size_t cap)
 {
+    int made = 0;
     const char *arg = A.cfg.file, *env = getenv("DCNOTES_VAULT");
     char root[PATH_MAX] = "", file[PATH_MAX] = "";
     if (arg && is_dir(arg)) {
@@ -888,10 +951,11 @@ static int start_up(char *err, size_t cap)
         char dir[PATH_MAX];
         if (abs_file(arg, file, sizeof file) == 0) {
             snprintf(dir, sizeof dir, "%.*s", (int)(strrchr(file, '/') - file), file);
-            if (dir[0] && !find_up(dir, root, sizeof root) && env && env[0] == '/') {
+            if (dir[0] && !find_up(dir, root, sizeof root)) {
                 char real[PATH_MAX];
-                size_t n = realpath(env, real) ? strlen(real) : 0;
-                if (n && !strncmp(file, real, n) && file[n] == '/')
+                if (env && env[0] == '/' && realpath(env, real) && is_under(file, real))
+                    snprintf(root, sizeof root, "%s", real);
+                else if (home_vault(real, 0, err, cap) > 0 && is_under(file, real))
                     snprintf(root, sizeof root, "%s", real);
             }
         } else {
@@ -904,11 +968,13 @@ static int start_up(char *err, size_t cap)
         }
         if (!root[0])
             find_up(".", root, sizeof root);
-        if (!root[0] && A.cfg.vault[0] && !realpath(A.cfg.vault, root))
-            root[0] = '\0';
-        if (!root[0]) {
-            snprintf(err, cap, "no FILE given and no vault found (a folder with .obsidian or .dcnotes)");
+        if (!root[0] && config_vault(root, err, cap) < 0)
             return -1;
+        if (!root[0]) {
+            int r = home_vault(root, 1, err, cap);
+            if (r < 0)
+                return -1;
+            made = r == 2;
         }
     }
     nav_backup_root(A.backup, sizeof A.backup);
@@ -944,6 +1010,11 @@ static int start_up(char *err, size_t cap)
         return -1;
     }
     A.msg[0] = '\0';
+    if (made) { /* say once where the notes go */
+        char m[300];
+        snprintf(m, sizeof m, "New vault: %.250s", root);
+        set_msg(&A, m, 0);
+    }
     return 0;
 }
 
@@ -973,10 +1044,18 @@ int main(int argc, char **argv)
         root[0] = '\0';
         if (A.cfg.vault_arg ? !realpath(A.cfg.vault_arg, root) : 0)
             root[0] = '\0';
-        else if (!A.cfg.vault_arg && env && *env && !realpath(env, root))
-            root[0] = '\0';
-        if (!root[0] && !A.cfg.vault_arg && !find_up(".", root, sizeof root) && A.cfg.vault[0] && !realpath(A.cfg.vault, root))
-            root[0] = '\0';
+        else if (!A.cfg.vault_arg && env && *env && !realpath(env, root)) {
+            fprintf(stderr, "dcnotes: DCNOTES_VAULT %.200s: %s\n", env, strerror(errno));
+            return 2;
+        }
+        if (!root[0] && !A.cfg.vault_arg && !find_up(".", root, sizeof root)) {
+            /* only a command that writes a note makes the home vault */
+            int make = (!strcmp(A.cfg.cmd, "new") && A.cfg.arg1) || !strcmp(A.cfg.cmd, "daily");
+            if (config_vault(root, err, sizeof err) < 0 || (!root[0] && home_vault(root, make, err, sizeof err) < 0)) {
+                fprintf(stderr, "dcnotes: %s\n", err);
+                return 2;
+            }
+        }
         if (!root[0] || !is_dir(root)) {
             fprintf(stderr, "dcnotes: no vault found (--vault DIR, $DCNOTES_VAULT, or a folder with .obsidian)\n");
             return 2;
