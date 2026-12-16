@@ -2430,7 +2430,8 @@ typedef struct {
     sbuf_t out;
 } pty_t;
 
-static void pty_start(pty_t *t, const char *file)
+/* file may be NULL; cwd is the folder to start in, or NULL */
+static void pty_start_in(pty_t *t, const char *file, const char *cwd)
 {
     memset(t, 0, sizeof *t);
     t->fd = posix_openpt(O_RDWR | O_NOCTTY);
@@ -2452,10 +2453,17 @@ static void pty_start(pty_t *t, const char *file)
         setenv("TERM", "xterm-256color", 1);
         setenv("XDG_STATE_HOME", tp("state"), 1);
         setenv("LANG", "C.UTF-8", 1);
+        setenv("HOME", tp("home"), 1);
+        unsetenv("XDG_DATA_HOME");
+        unsetenv("DCNOTES_VAULT");
+        if (cwd && chdir(cwd) != 0)
+            _exit(126);
         execl(g_bin, g_bin, "--no-config", file, (char *)NULL);
         _exit(127);
     }
 }
+
+static void pty_start(pty_t *t, const char *file) { pty_start_in(t, file, NULL); }
 
 static void pty_drain(pty_t *t, int ms)
 {
@@ -2856,6 +2864,48 @@ static void test_e2e_vault(void)
     pty_keys(&t, "\x1b");
     pty_drain(&t, 60);
 
+    /* Ctrl-R: one match, then the rest as one undo step */
+    put_text(V("Korvaa.md"), "kissa ja Kissa ja kissa\n");
+    pty_drain(&t, 200);
+    pty_keys(&t, CTRL_O);
+    pty_keys(&t, "korvaa");
+    pty_keys(&t, "\r");
+    pty_drain(&t, 100);
+    pty_clear(&t);
+    pty_keys(&t, "\x12");
+    pty_keys(&t, "kissa");
+    CHECK(pty_wait(&t, "1 / 3", 2000));
+    pty_keys(&t, "\t");
+    pty_keys(&t, "koira");
+    pty_clear(&t);
+    pty_keys(&t, "\r");
+    CHECK(pty_wait(&t, "1 / 2", 2000));
+    pty_keys(&t, CTRL_S);
+    saved = 0;
+    for (int i = 0; i < 100 && !saved; i++) {
+        pty_drain(&t, 20);
+        saved = file_is_s(V("Korvaa.md"), "koira ja Kissa ja kissa\n");
+    }
+    CHECK(saved);
+    pty_clear(&t);
+    pty_keys(&t, "\x01");
+    CHECK(pty_wait(&t, "Replaced 2 matches", 2000));
+    pty_keys(&t, CTRL_S);
+    saved = 0;
+    for (int i = 0; i < 100 && !saved; i++) {
+        pty_drain(&t, 20);
+        saved = file_is_s(V("Korvaa.md"), "koira ja koira ja koira\n");
+    }
+    CHECK(saved);
+    pty_keys(&t, "\x1a"); /* Ctrl-Z takes back all of them at once */
+    pty_keys(&t, CTRL_S);
+    saved = 0;
+    for (int i = 0; i < 100 && !saved; i++) {
+        pty_drain(&t, 20);
+        saved = file_is_s(V("Korvaa.md"), "koira ja Kissa ja kissa\n");
+    }
+    CHECK(saved);
+
     /* searching the vault: a word in another note, then opening the result */
     put_text(V("sub/Hakija.md"), "rivi\nainutlaatuinensana t\xc3\xa4ss\xc3\xa4 #hakutagi\n");
     pty_drain(&t, 200);
@@ -3091,6 +3141,77 @@ static void test_e2e_vault(void)
 #undef V
 }
 
+/* started in any folder without arguments, the home vault opens */
+static void test_home_vault(void)
+{
+    if (!g_bin)
+        return;
+    char cmd[PATH_MAX * 8], home[PATH_MAX], else_[PATH_MAX], own[PATH_MAX], hv[PATH_MAX + 64], p[PATH_MAX + 128];
+    snprintf(home, sizeof home, "%s", tp("home"));
+    snprintf(else_, sizeof else_, "%s", tp("elsewhere"));
+    snprintf(own, sizeof own, "%s", tp("own"));
+    snprintf(hv, sizeof hv, "%s/.local/share/dcnotes", home);
+    snprintf(cmd, sizeof cmd, "rm -rf '%s'; mkdir -p '%s' '%s' '%s/.obsidian' '%s/deep'", home, home, else_, own, own);
+    CHECK(system(cmd) == 0);
+
+#define SH(env, args) \
+    (snprintf(cmd, sizeof cmd, "cd '%s' && env -u DCNOTES_VAULT -u XDG_DATA_HOME HOME='%s' XDG_CONFIG_HOME='%s/cfg' XDG_STATE_HOME='%s' " env " '%s' " args " >/dev/null 2>&1", \
+              else_, home, home, tp("state"), g_bin), WEXITSTATUS(system(cmd)))
+    /* a command that only reads makes nothing */
+    CHECK(SH("", "tags") == 2 && access(hv, F_OK) != 0);
+
+    pty_t t;
+    pty_start_in(&t, NULL, else_);
+    CHECK(pty_wait(&t, "New vault", 2000));
+    pty_keys(&t, "muistiin");
+    pty_keys(&t, CTRL_S);
+    snprintf(p, sizeof p, "%s/Untitled.md", hv);
+    int saved = 0;
+    for (int i = 0; i < 100 && !saved; i++) {
+        pty_drain(&t, 20);
+        saved = file_is_s(p, "muistiin");
+    }
+    CHECK(saved);
+    pty_keys(&t, CTRL_Q);
+    CHECK(pty_end(&t) == 0);
+    struct stat st;
+    CHECK(stat(hv, &st) == 0 && (st.st_mode & 0777) == 0700);
+
+    /* the same notes from another folder, and now nothing is new */
+    pty_start_in(&t, NULL, home);
+    CHECK(pty_wait(&t, "Untitled.md", 2000));
+    CHECK(pty_wait(&t, "muistiin", 2000));
+    CHECK(!pty_seen(&t, "New vault"));
+    pty_keys(&t, CTRL_Q);
+    CHECK(pty_end(&t) == 0);
+
+    /* inside a vault that vault opens */
+    snprintf(p, sizeof p, "%s/Oma.md", own);
+    put_text(p, "oma teksti\n");
+    CHECK(SH("", "tags") == 0);
+    snprintf(p, sizeof p, "%s/deep", own);
+    pty_start_in(&t, NULL, p);
+    CHECK(pty_wait(&t, "Oma", 2000));
+    pty_keys(&t, CTRL_Q);
+    CHECK(pty_end(&t) == 0);
+
+    /* a vault that is named but missing is an error, not another vault */
+    CHECK(SH("DCNOTES_VAULT=/no/such", "new Eksy") == 2);
+    snprintf(cmd, sizeof cmd, "mkdir -p '%s/cfg/dcnotes' '%s/omat'", home, home);
+    CHECK(system(cmd) == 0);
+    snprintf(p, sizeof p, "%s/cfg/dcnotes/config", home);
+    put_text(p, "vault = ~/missing\n");
+    CHECK(SH("", "new Eksy") == 2);
+    snprintf(p, sizeof p, "%s/Eksy.md", hv);
+    CHECK(access(p, F_OK) != 0);
+    snprintf(p, sizeof p, "%s/cfg/dcnotes/config", home);
+    put_text(p, "vault = ~/omat\n");
+    CHECK(SH("", "new Perille") == 0);
+    snprintf(p, sizeof p, "%s/omat/Perille.md", home);
+    CHECK(access(p, F_OK) == 0);
+#undef SH
+}
+
 static void test_input(void)
 {
     kev_t e;
@@ -3137,6 +3258,7 @@ int main(int argc, char **argv)
         {"save chaos", test_save_chaos},     {"document", test_doc},
         {"reading mode", test_read},         {"panes", test_panes},         {"rename and trash", test_rename},   {"batch commands", test_batch},
         {"end to end", test_e2e},            {"end to end, vault", test_e2e_vault},
+        {"home vault", test_home_vault},
     };
     for (size_t i = 0; i < ARRAY_LEN(T); i++) {
         printf("%s\n", T[i].name);

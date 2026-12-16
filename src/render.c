@@ -369,7 +369,7 @@ static const char *status_chip(const app_t *a, int *slot)
     if (a->read.guide)
         return *slot = C_NUM, " HELP ";
     if (a->find.on)
-        return *slot = C_ESC, " FIND ";
+        return *slot = C_ESC, a->find.rep ? " REPLACE " : " FIND ";
     if (a->lv.mode != LV_OFF || a->sw.mode != SW_OFF || a->pn.focus != FOCUS_TEXT)
         return *slot = C_NULL, " LIST ";
     if (a->read.on)
@@ -386,6 +386,56 @@ static int status_lead(const app_t *a)
     return a->cols >= 40 ? cells_of(status_chip(a, &slot)) + 1 : 1;
 }
 
+/* the fields of Ctrl-F and Ctrl-R; *cx is where the cursor goes */
+static void find_fields(app_t *a, bar_t *b, int *cx)
+{
+    const find_t *f = &a->find;
+    int lim = a->cols - 1 - (f->qn ? 16 : 0); /* room for the count */
+    bar_str(b, f->in_rep ? C_DIM : C_TEXT, "Find: ", lim);
+    bar_put(b, f->qn && !f->nm ? C_ALERT : C_TITLE, f->q, f->qn, lim);
+    if (!f->in_rep)
+        *cx = b->col;
+    if (f->rep) {
+        bar_fill(b, b->col + 2);
+        bar_str(b, f->in_rep ? C_TEXT : C_DIM, "Replace: ", lim);
+        bar_put(b, C_TITLE, f->r, f->rn, lim);
+        if (f->in_rep)
+            *cx = b->col;
+    }
+}
+
+static void build_find_status(app_t *a)
+{
+    const find_t *f = &a->find;
+    bar_t b = {a, 0};
+    int lead = status_lead(a), cx = 0;
+    if (lead > 1)
+        bar_chip(&b, C_ESC, f->rep ? " REPLACE " : " FIND ");
+    bar_fill(&b, lead);
+    find_fields(a, &b, &cx);
+    char right[96] = "";
+    if (f->rep && f->in_rep)
+        snprintf(right, sizeof right, "Enter replaces, Ctrl-A all, Tab find  %zu / %zu", f->nm ? f->idx + 1 : 0, f->nm);
+    else if (f->rep)
+        snprintf(right, sizeof right, "Tab replace  %zu / %zu", f->nm ? f->idx + 1 : 0, f->nm);
+    else if (f->qn)
+        snprintf(right, sizeof right, "%zu / %zu", f->nm ? f->idx + 1 : 0, f->nm);
+    int rw = cells_of(right);
+    if (rw && a->cols - 1 - rw < b.col + 2) { /* the count alone, then */
+        const char *c = strstr(right, "  ");
+        while (c && strstr(c + 2, "  "))
+            c = strstr(c + 2, "  ");
+        if (c)
+            memmove(right, c + 2, strlen(c + 2) + 1);
+        rw = cells_of(right);
+    }
+    if (rw && a->cols - 1 - rw >= b.col + 2) {
+        bar_fill(&b, a->cols - 1 - rw);
+        bar_str(&b, C_DIM, right, a->cols - 1);
+    }
+    bar_done(&b);
+}
+
 static void build_status(app_t *a, size_t line, int col)
 {
     doc_t *d = a->doc;
@@ -398,10 +448,8 @@ static void build_status(app_t *a, size_t line, int col)
         snprintf(right, sizeof right, "line %zu:%d", line + 1, col + 1);
 
     if (a->find.on) {
-        snprintf(left, sizeof left, "Find: %.*s", (int)a->find.qn, a->find.q);
-        if (a->find.qn)
-            snprintf(right, sizeof right, "%zu / %zu", a->find.nm ? a->find.idx + 1 : 0, a->find.nm);
-        slot = a->find.qn && !a->find.nm ? C_ALERT : C_TITLE;
+        build_find_status(a);
+        return;
     } else if (a->confirm[0]) {
         if (a->confirm_kind == ASK_OPEN)
             snprintf(left, sizeof left, "Open externally: %.*s ? y/n", PATH_MAX, a->confirm);
@@ -921,8 +969,9 @@ void render_frame(app_t *a)
         cy = app_text_top(a);
         want_cursor = 1;
     } else if (a->find.on) {
+        bar_t b = {a, status_lead(a)};
+        find_fields(a, &b, &cx); /* drawn nowhere: L is thrown away */
         L.len = 0;
-        cx = status_lead(a) + 6 + put_safe_n(a, a->find.q, a->find.qn, a->cols - 8);
         cy = a->rows - 1;
         want_cursor = 1;
     } else if (a->sw.mode != SW_OFF) {

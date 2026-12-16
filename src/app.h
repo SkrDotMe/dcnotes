@@ -82,11 +82,14 @@ typedef struct {
     size_t   found;
 } lv_t;
 
-/* Ctrl-F */
+/* Ctrl-F, and Ctrl-R with a replacement */
 typedef struct {
     int      on;
+    int      rep, in_rep; /* the replace field is shown; typing goes there */
     char     q[256];
     size_t   qn;
+    char     r[256];
+    size_t   rn;
     size_t   orig;
     size_t  *m;       /* pairs: start, end */
     size_t   nm, cap, idx;

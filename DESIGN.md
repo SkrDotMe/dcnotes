@@ -179,8 +179,11 @@ Indented code is recognised as in Obsidian: after a blank line and outside a lis
 Lines over 64 KiB get no inline parsing.
 
 **Finding the vault:** the argument, `$DCNOTES_VAULT`, searching upwards (`.obsidian`
-or `.dcnotes`), the `vault =` setting, otherwise an error. Folders starting with a
-dot are skipped. Symbolic links are not followed.
+or `.dcnotes`), the `vault =` setting, otherwise `~/.local/share/dcnotes`, which is
+made on first use. It is not `~/.dcnotes`, because that name would mark the whole home
+folder as a vault. A `vault =` folder that is missing is an error, so that notes do not
+go to another vault when a disk is not mounted. Folders starting with a dot are skipped
+inside a vault. Symbolic links are not followed.
 
 ## 5. The editor
 
@@ -356,6 +359,11 @@ buffer, so that nothing can save it back. A file of the same name gets a number.
   the top of the list.
 * **Find in the note** (`Ctrl-F`) highlights the matches and shows their number. Both
   searches ignore case and composition: `Ä`, `ä` and a decomposed `ä` are the same.
+* **Replace** (`Ctrl-R`) uses the same matches. The replacement is literal text. One
+  replacement moves past what it wrote, so a replacement that contains the query does
+  not loop. Replacing all goes from the end of the note to the start, so the earlier
+  offsets hold, and it is one undo step. `Ctrl-H` is not used, because many terminals
+  send it for Backspace.
 * **Search has one path and no reverse index.** Memory stays small, and 10,000 files
   (35 MiB) took 51 ms from the page cache when measured. If that is not enough, a
   trigram Bloom filter per note can be added (chapter 13).
@@ -390,7 +398,7 @@ palette finds the commands.
 | `Alt-p` | Preview / source | `Ctrl-S` | Save now |
 | `Alt-o` | Outline | `Alt-r` | Rename |
 | `Alt-w` | Next pane | `Alt-,` `Alt-.` | Pane width |
-| `Alt-h`, `F1` | Guide | | |
+| `Alt-h`, `F1` | Guide | `Ctrl-R` | Find and replace |
 
 The clipboard is written with OSC 52 (`clip.c` of dcjson). A paste arrives as the
 terminal's bracketed paste and is one undo step. Reading OSC 52 is not used, because
@@ -418,8 +426,8 @@ dcnotes graph --dot
 dcnotes check                      # broken links and duplicate names, exit status
 ```
 
-The vault comes from `--vault DIR`, the `$DCNOTES_VAULT` variable, or searching
-upwards. A file of the same name wins over a command, so `./tags` always opens the
+The vault comes from `--vault DIR`, or is found as in chapter 4. Only `new` and `daily`
+make the default vault. A file of the same name wins over a command, so `./tags` always opens the
 file. Output may end up on a terminal, so control characters are kept out of it, and
 in JSON they are escaped.
 

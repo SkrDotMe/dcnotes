@@ -113,7 +113,7 @@ int save_hash_file(const char *path, uint64_t *out)
 
 /* ---- backups ---------------------------------------------------------- */
 
-static int mkdirs(char *p)
+int save_mkdirs(char *p)
 {
     for (char *s = p + 1; *s; s++) {
         if (*s != '/')
@@ -206,7 +206,7 @@ static int backup_copy(const char *target, const char *root)
         errno = ENAMETOOLONG;
         return -1;
     }
-    if (mkdirs(d) != 0)
+    if (save_mkdirs(d) != 0)
         return -1;
     struct timespec ts;
     clock_gettime(CLOCK_REALTIME, &ts);
