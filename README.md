@@ -2,6 +2,8 @@
 
 A light Markdown notes tool for the Linux terminal. A vault is a plain folder of Markdown files, and the same folder also works in Obsidian: `[[links]]`, backlinks, tags, search and live preview, without plugins.
 
+![A note in the middle, the note list on the left and its backlinks on the right](docs/vault.png)
+
 The program is a C binary of about 254 KiB that needs only libc. It also works over SSH.
 
 ```bash
@@ -44,6 +46,8 @@ In a vault the screen is divided into panes: the note list on the left and the n
 
 **`Esc` opens a menu anywhere.** It lists what you can do in that place, with the shortcuts: on a link it offers to follow it, on a task to tick it off, in a search to go to the next match. Choose with the arrows and press `Enter`, or click. A second `Esc` goes back: it closes the search, list or pane that you were in.
 
+![The Esc menu on a task with a link: follow the link, tick the task off, find, rename](docs/esc-menu.png)
+
 | Key | Action | Key | Action |
 | --- | --- | --- | --- |
 | `Alt-h` or `F1` | Guide inside the program | `Ctrl-P` | Command palette |
@@ -68,6 +72,8 @@ Copying also works over SSH (OSC 52, if the terminal allows it). Text from elsew
 In find and replace, `Tab` moves between the fields, `Enter` replaces one match and `Ctrl-A` all of them, as one undo step.
 
 Vault search understands `tag:topic`, `path:folder`, `file:name`, `line:word` and `"two words"`. It ignores case.
+
+![Search results for "tomato" from every note, with the matches marked](docs/search.png)
 
 In reading mode `Tab` selects a link, `Enter` follows it, and `Alt-e` returns to editing.
 
